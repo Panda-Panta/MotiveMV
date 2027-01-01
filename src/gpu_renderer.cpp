@@ -886,8 +886,8 @@ void GpuRenderer::drawHudOverlay(
             activeBrush.put());
         d2dCtx_->DrawLine(D2D1::Point2F(x0, barY), D2D1::Point2F(px, barY), activeBrush.get(), thick);
 
-        // Playhead: customizable glowing outer ring + comet tracer trail + contrast-backed core
-        drawPlayheadFx(x0, px, barY, thick, s, cfg, theme, txtCol);
+        // Playhead: customizable glowing outer ring + shooting-star meteor trail
+        drawPlayheadFx(x0, px, barY, thick, s, fp.timeSec, cfg, theme, txtCol);
     }
 
     // 5. Lyrics Overlay (TopCenter or BottomCenter with FULL auto-wrap & dynamic multi-line height!)
@@ -1171,7 +1171,7 @@ void GpuRenderer::drawSplitLyricsHud(
         d2dCtx_->CreateSolidColorBrush(D2D1::ColorF(theme.progressColor.r, theme.progressColor.g, theme.progressColor.b, 0.92f), fillBr.put());
         d2dCtx_->DrawLine(D2D1::Point2F(x0, barY), D2D1::Point2F(x1, barY), trackBr.get(), std::max(1.2f * s, thick * 0.85f));
         d2dCtx_->DrawLine(D2D1::Point2F(x0, barY), D2D1::Point2F(px, barY), fillBr.get(), thick);
-        drawPlayheadFx(x0, px, barY, thick, s, cfg, theme, txtCol);
+        drawPlayheadFx(x0, px, barY, thick, s, fp.timeSec, cfg, theme, txtCol);
     }
 
     // Bottom-left mini title/artist & bottom-right time
@@ -1197,7 +1197,7 @@ void GpuRenderer::drawSplitLyricsHud(
 }
 
 void GpuRenderer::drawPlayheadFx(
-    float x0, float px, float barY, float thick, float s,
+    float x0, float px, float barY, float thick, float s, double timeSec,
     const RenderConfig& cfg, const ColorPreset& theme, const Float3& coreCol) {
 
     auto mixWhite = [](const Float3& c, float t) -> Float3 {
@@ -1207,8 +1207,23 @@ void GpuRenderer::drawPlayheadFx(
             c.b + (1.0f - c.b) * t
         };
     };
+    auto hash01 = [](uint32_t x) -> float {
+        x ^= x >> 16;
+        x *= 0x7feb352dU;
+        x ^= x >> 15;
+        x *= 0x846ca68bU;
+        x ^= x >> 16;
+        return static_cast<float>(x & 0x00FFFFFFU) / 16777215.0f;
+    };
 
-    float fxAmt = std::clamp(cfg.playheadFxStrength, 0.0f, 2.0f);
+    float ringAmt = std::clamp(cfg.playheadRingStrength, 0.0f, 2.0f);
+    float trailAmt = std::clamp(cfg.playheadTrailStrength, 0.0f, 2.0f);
+    // Pure opacity scaling in [0, 1] (zero dark backing, so low values simply fade softly!),
+    // with extra radiance/reach boost above 1.0 up to 2.0.
+    float ringOpac = std::clamp(ringAmt, 0.0f, 1.0f);
+    float ringBoost = std::max(0.0f, ringAmt - 1.0f);
+    float trailOpac = std::clamp(trailAmt, 0.0f, 1.0f);
+    float trailBoost = std::max(0.0f, trailAmt - 1.0f);
 
     Float3 fxCol{
         theme.progressColor.r * 0.55f + theme.spectrumColor.r * 0.45f,
@@ -1224,61 +1239,158 @@ void GpuRenderer::drawPlayheadFx(
     float dotR = std::clamp(thick * 2.05f, 5.8f * s, 10.5f * s);
     float ringR = dotR + std::max(3.8f * s, thick * 0.95f);
 
-    // 1. Comet tracer trail behind playhead (clamped to bar start x0)
-    if (fxAmt > 0.01f && px > x0 + 1.5f * s) {
-        float maxTrail = (150.0f + 70.0f * fxAmt) * s;
+    // Helper: fill a streamlined concave-tapered meteor cone from needle point tipX to rounded head at headX
+    auto fillMeteorCone = [&](float tipX, float headX, float headHalfH, ID2D1Brush* brush) {
+        if (!brush || headX - tipX <= 1.0f || headHalfH <= 0.3f) return;
+        ComPtr<ID2D1PathGeometry> geo;
+        if (FAILED(d2dFactory_->CreatePathGeometry(geo.put()))) return;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (FAILED(geo->Open(sink.put()))) return;
+
+        float ctrlX = tipX + (headX - tipX) * 0.66f;
+        sink->BeginFigure(D2D1::Point2F(tipX, barY), D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(
+            D2D1::Point2F(ctrlX, barY - headHalfH * 0.24f),
+            D2D1::Point2F(headX, barY - headHalfH)));
+        sink->AddArc(D2D1::ArcSegment(
+            D2D1::Point2F(headX, barY + headHalfH),
+            D2D1::SizeF(headHalfH * 0.65f, headHalfH),
+            0.0f,
+            D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            D2D1_ARC_SIZE_SMALL));
+        sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(
+            D2D1::Point2F(ctrlX, barY + headHalfH * 0.24f),
+            D2D1::Point2F(tipX, barY)));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        if (SUCCEEDED(sink->Close())) {
+            d2dCtx_->FillGeometry(geo.get(), brush);
+        }
+    };
+
+    // 1. Shooting-Star Meteor Tail (controlled independently by playheadTrailStrength)
+    if (trailAmt > 0.005f && px > x0 + 2.0f * s) {
+        float maxTrail = (230.0f + 95.0f * trailBoost) * s;
         float trailLen = std::min(px - x0, maxTrail);
         float trailX0 = px - trailLen;
 
-        // Wide luminous comet plume
-        Float3 headTint = mixWhite(fxCol, 0.35f);
-        D2D1_GRADIENT_STOP plumeStops[4] = {
-            {0.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)},
-            {0.45f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.28f, 0.16f * fxAmt))},
-            {0.85f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.64f, 0.44f * fxAmt))},
-            {1.00f, D2D1::ColorF(headTint.r, headTint.g, headTint.b, std::min(0.88f, 0.64f * fxAmt))}
-        };
-        ComPtr<ID2D1GradientStopCollection> plumeColl;
-        if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(plumeStops, 4, plumeColl.put()))) {
-            ComPtr<ID2D1LinearGradientBrush> plumeBr;
-            if (SUCCEEDED(d2dCtx_->CreateLinearGradientBrush(
-                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(trailX0, barY), D2D1::Point2F(px, barY)),
-                    plumeColl.get(), plumeBr.put()))) {
-                float plumeW = std::max(10.0f * s, thick * 3.6f) * (0.72f + 0.28f * fxAmt);
-                d2dCtx_->DrawLine(D2D1::Point2F(trailX0, barY), D2D1::Point2F(px, barY),
-                                  plumeBr.get(), plumeW, roundCapStroke_.get());
+        // 1A. Outer wide atmospheric meteor plume cone
+        {
+            float outerHalfH = std::clamp(dotR * (1.28f + 0.22f * trailBoost), 7.5f * s, 13.5f * s);
+            Float3 headTint = mixWhite(fxCol, 0.25f);
+            D2D1_GRADIENT_STOP stops[4] = {
+                {0.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)},
+                {0.35f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.28f, (0.14f + 0.10f * trailBoost) * trailOpac))},
+                {0.78f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.58f, (0.34f + 0.18f * trailBoost) * trailOpac))},
+                {1.00f, D2D1::ColorF(headTint.r, headTint.g, headTint.b, std::min(0.78f, (0.52f + 0.22f * trailBoost) * trailOpac))}
+            };
+            ComPtr<ID2D1GradientStopCollection> coll;
+            if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(stops, 4, coll.put()))) {
+                ComPtr<ID2D1LinearGradientBrush> br;
+                if (SUCCEEDED(d2dCtx_->CreateLinearGradientBrush(
+                        D2D1::LinearGradientBrushProperties(D2D1::Point2F(trailX0, barY), D2D1::Point2F(px + outerHalfH * 0.5f, barY)),
+                        coll.get(), br.put()))) {
+                    fillMeteorCone(trailX0, px, outerHalfH, br.get());
+                }
             }
         }
 
-        // Tight hot inner tracer streak
-        float coreX0 = px - trailLen * 0.72f;
-        Float3 midCore = mixWhite(fxCol, 0.42f);
-        Float3 tipCore = mixWhite(fxCol, 0.82f);
-        D2D1_GRADIENT_STOP streakStops[3] = {
-            {0.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)},
-            {0.55f, D2D1::ColorF(midCore.r, midCore.g, midCore.b, std::min(0.86f, 0.62f * fxAmt))},
-            {1.00f, D2D1::ColorF(tipCore.r, tipCore.g, tipCore.b, std::min(1.0f, 0.96f * fxAmt))}
-        };
-        ComPtr<ID2D1GradientStopCollection> streakColl;
-        if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(streakStops, 3, streakColl.put()))) {
-            ComPtr<ID2D1LinearGradientBrush> streakBr;
-            if (SUCCEEDED(d2dCtx_->CreateLinearGradientBrush(
-                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(coreX0, barY), D2D1::Point2F(px, barY)),
-                    streakColl.get(), streakBr.put()))) {
-                float streakW = std::max(3.6f * s, thick * 1.45f);
-                d2dCtx_->DrawLine(D2D1::Point2F(coreX0, barY), D2D1::Point2F(px, barY),
-                                  streakBr.get(), streakW, roundCapStroke_.get());
+        // 1B. Mid vivid colored meteor body cone
+        {
+            float midTipX = px - trailLen * 0.84f;
+            float midHalfH = std::clamp(dotR * (0.70f + 0.12f * trailBoost), 4.2f * s, 8.2f * s);
+            Float3 midCol = mixWhite(fxCol, 0.36f);
+            Float3 headCol = mixWhite(fxCol, 0.68f);
+            D2D1_GRADIENT_STOP stops[3] = {
+                {0.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)},
+                {0.58f, D2D1::ColorF(midCol.r, midCol.g, midCol.b, std::min(0.78f, (0.52f + 0.22f * trailBoost) * trailOpac))},
+                {1.00f, D2D1::ColorF(headCol.r, headCol.g, headCol.b, std::min(0.95f, (0.82f + 0.13f * trailBoost) * trailOpac))}
+            };
+            ComPtr<ID2D1GradientStopCollection> coll;
+            if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(stops, 3, coll.put()))) {
+                ComPtr<ID2D1LinearGradientBrush> br;
+                if (SUCCEEDED(d2dCtx_->CreateLinearGradientBrush(
+                        D2D1::LinearGradientBrushProperties(D2D1::Point2F(midTipX, barY), D2D1::Point2F(px + midHalfH * 0.5f, barY)),
+                        coll.get(), br.put()))) {
+                    fillMeteorCone(midTipX, px, midHalfH, br.get());
+                }
+            }
+        }
+
+        // 1C. Inner incandescent white-hot meteor spear core
+        {
+            float coreTipX = px - trailLen * 0.56f;
+            float coreHalfH = std::clamp(dotR * 0.34f, 2.0f * s, 4.2f * s);
+            Float3 hotCol = mixWhite(fxCol, 0.86f);
+            D2D1_GRADIENT_STOP stops[3] = {
+                {0.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)},
+                {0.52f, D2D1::ColorF(hotCol.r, hotCol.g, hotCol.b, std::min(0.90f, (0.64f + 0.22f * trailBoost) * trailOpac))},
+                {1.00f, D2D1::ColorF(1.0f, 1.0f, 1.0f, std::min(1.0f, (0.94f + 0.06f * trailBoost) * trailOpac))}
+            };
+            ComPtr<ID2D1GradientStopCollection> coll;
+            if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(stops, 3, coll.put()))) {
+                ComPtr<ID2D1LinearGradientBrush> br;
+                if (SUCCEEDED(d2dCtx_->CreateLinearGradientBrush(
+                        D2D1::LinearGradientBrushProperties(D2D1::Point2F(coreTipX, barY), D2D1::Point2F(px + coreHalfH * 0.5f, barY)),
+                        coll.get(), br.put()))) {
+                    fillMeteorCone(coreTipX, px, coreHalfH, br.get());
+                }
+            }
+        }
+
+        // 1D. Drifting stardust sparks & tiny trailing embers shedding off the meteor wake
+        int numSparks = 16;
+        float wakeSpreadY = std::clamp(dotR * 1.45f, 8.5f * s, 14.5f * s);
+        for (int k = 0; k < numSparks; ++k) {
+            uint32_t seed = static_cast<uint32_t>(k * 97 + 13);
+            float r0 = hash01(seed + 1);
+            float r1 = hash01(seed + 2);
+            float r2 = hash01(seed + 3);
+            float r3 = hash01(seed + 4);
+
+            double speed = 0.55 + r1 * 0.85;
+            double rawAge = r0 + timeSec * speed;
+            float age = static_cast<float>(rawAge - std::floor(rawAge));
+
+            float distBack = trailLen * (0.05f + 0.94f * std::pow(age, 0.85f));
+            float sx = px - distBack;
+            if (sx < x0 + 1.0f * s) continue;
+
+            float side = (r2 > 0.5f ? 1.0f : -1.0f) * (0.25f + 0.75f * hash01(seed + 5));
+            float sy = barY + side * wakeSpreadY * (0.18f + 0.82f * age);
+
+            float fadeIn = std::clamp(age / 0.12f, 0.0f, 1.0f);
+            float fadeOut = std::pow(std::max(0.0f, 1.0f - age), 1.35f);
+            float twinkle = 0.72f + 0.28f * std::sin(static_cast<float>(timeSec) * (7.0f + r3 * 9.0f) + r0 * 6.28318f);
+            float alpha = std::min(1.0f, fadeIn * fadeOut * twinkle * (0.85f + 0.35f * trailBoost) * trailOpac);
+            if (alpha <= 0.015f) continue;
+
+            float sr = (1.3f + 2.0f * r3) * s * (1.0f - 0.55f * age);
+            Float3 spCol = mixWhite(fxCol, 0.45f + 0.45f * (1.0f - age));
+            ComPtr<ID2D1SolidColorBrush> spBr;
+            if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
+                    D2D1::ColorF(spCol.r, spCol.g, spCol.b, alpha), spBr.put()))) {
+                if (k % 3 == 0 && sr > 1.2f * s) {
+                    float streakLen = sr * (2.6f + 1.4f * (1.0f - age));
+                    float ex0 = std::max(x0, sx - streakLen);
+                    d2dCtx_->DrawLine(D2D1::Point2F(ex0, sy), D2D1::Point2F(sx, sy),
+                                      spBr.get(), sr * 0.95f, roundCapStroke_.get());
+                } else {
+                    d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(sx, sy), sr, sr), spBr.get());
+                }
             }
         }
     }
 
-    // 2. Ambient radial halo glow around playhead
-    if (fxAmt > 0.01f) {
-        float haloR = dotR * (2.65f + 0.75f * fxAmt);
-        Float3 haloCenter = mixWhite(fxCol, 0.35f);
+    // 2. Ambient radial halo glow around meteor head (scales softly with active ring/trail, zero black)
+    float haloAmt = std::max(ringAmt, trailAmt * 0.75f);
+    if (haloAmt > 0.005f) {
+        float haloOpac = std::clamp(haloAmt, 0.0f, 1.0f);
+        float haloBoost = std::max(0.0f, haloAmt - 1.0f);
+        float haloR = dotR * (2.75f + 0.70f * haloBoost);
+        Float3 haloCenter = mixWhite(fxCol, 0.38f);
         D2D1_GRADIENT_STOP haloStops[3] = {
-            {0.00f, D2D1::ColorF(haloCenter.r, haloCenter.g, haloCenter.b, std::min(0.88f, 0.64f * fxAmt))},
-            {0.42f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.50f, 0.34f * fxAmt))},
+            {0.00f, D2D1::ColorF(haloCenter.r, haloCenter.g, haloCenter.b, std::min(0.86f, (0.58f + 0.24f * haloBoost) * haloOpac))},
+            {0.42f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.46f, (0.28f + 0.16f * haloBoost) * haloOpac))},
             {1.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)}
         };
         ComPtr<ID2D1GradientStopCollection> haloColl;
@@ -1292,35 +1404,63 @@ void GpuRenderer::drawPlayheadFx(
         }
     }
 
-    // 3. Subtle dark contrast backing so playhead stays legible over bright optical flares or light covers
-    {
-        float backR = (fxAmt > 0.01f) ? (ringR + 1.8f * s) : (dotR + 1.8f * s);
-        ComPtr<ID2D1SolidColorBrush> backBr;
-        if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.34f), backBr.put()))) {
-            d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), backR, backR), backBr.get());
-        }
-    }
-
-    // 4. Glowing outer ring (soft bloom stroke + crisp luminous ring)
-    if (fxAmt > 0.01f) {
+    // 3. Glowing outer ring (controlled independently by playheadRingStrength; pure opacity scaling)
+    if (ringAmt > 0.005f) {
         ComPtr<ID2D1SolidColorBrush> ringBloomBr;
         if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
-                D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.82f, 0.52f * fxAmt)), ringBloomBr.put()))) {
-            float bloomW = std::max(4.8f * s, thick * 1.45f);
+                D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.76f, (0.46f + 0.26f * ringBoost) * ringOpac)), ringBloomBr.put()))) {
+            float bloomW = std::max(4.6f * s, thick * 1.4f);
             d2dCtx_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), ringR, ringR), ringBloomBr.get(), bloomW);
         }
 
-        Float3 ringHi = mixWhite(fxCol, 0.28f);
+        Float3 ringHi = mixWhite(fxCol, 0.30f);
         ComPtr<ID2D1SolidColorBrush> ringCoreBr;
         if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
-                D2D1::ColorF(ringHi.r, ringHi.g, ringHi.b, std::min(1.0f, 0.94f * std::min(1.15f, fxAmt))), ringCoreBr.put()))) {
-            float crispW = std::max(2.2f * s, thick * 0.62f);
+                D2D1::ColorF(ringHi.r, ringHi.g, ringHi.b, std::min(1.0f, (0.88f + 0.12f * ringBoost) * ringOpac)), ringCoreBr.put()))) {
+            float crispW = std::max(2.1f * s, thick * 0.60f);
             d2dCtx_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), ringR, ringR), ringCoreBr.get(), crispW);
         }
     }
 
-    // 5. Crisp luminous inner playhead core dot
-    Float3 innerCol = (fxAmt > 0.01f) ? mixWhite(fxCol, 0.74f) : coreCol;
+    // 4. Sleek 4-point star glint on meteor head (tied primarily to meteor trail, subtle hint with ring)
+    float glintAmt = std::max(trailAmt, ringAmt * 0.40f);
+    if (glintAmt > 0.005f) {
+        float glintOpac = std::clamp(glintAmt, 0.0f, 1.0f);
+        float glintBoost = std::max(0.0f, glintAmt - 1.0f);
+        float starH = ringR * (1.85f + 0.35f * glintBoost);
+        float starV = ringR * (1.15f + 0.20f * glintBoost);
+        float pinch = dotR * 0.28f;
+        ComPtr<ID2D1PathGeometry> starGeo;
+        if (SUCCEEDED(d2dFactory_->CreatePathGeometry(starGeo.put()))) {
+            ComPtr<ID2D1GeometrySink> ss;
+            if (SUCCEEDED(starGeo->Open(ss.put()))) {
+                ss->BeginFigure(D2D1::Point2F(px + starH, barY), D2D1_FIGURE_BEGIN_FILLED);
+                ss->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F(px + pinch, barY + pinch), D2D1::Point2F(px, barY + starV)));
+                ss->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F(px - pinch, barY + pinch), D2D1::Point2F(px - starH, barY)));
+                ss->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F(px - pinch, barY - pinch), D2D1::Point2F(px, barY - starV)));
+                ss->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F(px + pinch, barY - pinch), D2D1::Point2F(px + starH, barY)));
+                ss->EndFigure(D2D1_FIGURE_END_CLOSED);
+                if (SUCCEEDED(ss->Close())) {
+                    Float3 glintCol = mixWhite(fxCol, 0.78f);
+                    ComPtr<ID2D1SolidColorBrush> glintBr;
+                    if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
+                            D2D1::ColorF(glintCol.r, glintCol.g, glintCol.b, std::min(0.82f, (0.52f + 0.25f * glintBoost) * glintOpac)),
+                            glintBr.put()))) {
+                        d2dCtx_->FillGeometry(starGeo.get(), glintBr.get());
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Crisp luminous inner playhead core dot (smoothly blends from coreCol at 0% to fxCol-tinted white)
+    float coreMix = std::max(ringOpac, trailOpac);
+    Float3 fxInnerCol = mixWhite(fxCol, 0.74f);
+    Float3 innerCol{
+        coreCol.r + (fxInnerCol.r - coreCol.r) * coreMix,
+        coreCol.g + (fxInnerCol.g - coreCol.g) * coreMix,
+        coreCol.b + (fxInnerCol.b - coreCol.b) * coreMix
+    };
     ComPtr<ID2D1SolidColorBrush> dotBr;
     if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
             D2D1::ColorF(innerCol.r, innerCol.g, innerCol.b, 0.99f), dotBr.put()))) {

@@ -155,7 +155,7 @@ private:
 
     // Tab 1: 15 Live Visual FX Sliders + Actions
     static constexpr int kNumSliders = 15;
-    static constexpr int kNumStyleSliders = 8;
+    static constexpr int kNumStyleSliders = 9;
     struct ParamSlider {
         HWND lblName = nullptr;
         HWND lblVal = nullptr;

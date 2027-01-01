@@ -155,7 +155,8 @@ int runCliMode(const std::vector<std::wstring>& args) {
                    "  --cover-size <pct>    Cover art size %% (20..100, AE default: 50)\n"
                    "  --bar-thickness <px>  Progress bar thickness (default: 2.6)\n"
                    "  --titles-glow <0..2>  AE Titles Glow 1 intensity (default: 1.0)\n"
-                   "  --playhead-fx <0..2>  Progress playhead glowing ring + comet trail (default: 1.0)\n"
+                   "  --playhead-ring <0..2> Progress playhead glowing outer ring (default: 1.0)\n"
+                   "  --playhead-trail <0..2> Progress playhead meteor trail (default: 1.0)\n"
                    "  --playhead-color <#RGB> Custom progress playhead ring/trail hex color\n"
                    "  --text-color <#RGB>   Custom HUD/Lyrics hex text color\n"
                    "  --no-noise            Disable AE 2%% anti-banding film noise\n"
@@ -250,8 +251,14 @@ int runCliMode(const std::vector<std::wstring>& args) {
             cfg.progressBarThick = std::stof(nextVal());
         } else if (a == L"--titles-glow") {
             cfg.titlesGlowStrength = std::stof(nextVal());
+        } else if (a == L"--playhead-ring") {
+            cfg.playheadRingStrength = std::clamp(std::stof(nextVal()), 0.0f, 2.0f);
+        } else if (a == L"--playhead-trail") {
+            cfg.playheadTrailStrength = std::clamp(std::stof(nextVal()), 0.0f, 2.0f);
         } else if (a == L"--playhead-fx") {
-            cfg.playheadFxStrength = std::clamp(std::stof(nextVal()), 0.0f, 2.0f);
+            float fx = std::clamp(std::stof(nextVal()), 0.0f, 2.0f);
+            cfg.playheadRingStrength = fx;
+            cfg.playheadTrailStrength = fx;
         } else if (a == L"--playhead-color") {
             if (parseHexColor(nextVal(), cfg.customPlayheadColor)) cfg.playheadColorMode = 2;
         } else if (a == L"--text-color") {

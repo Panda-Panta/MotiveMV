@@ -115,7 +115,7 @@ private:
     void ensureTextFormats(const RenderConfig& cfg);
     void drawHudOverlay(const TrackMetadata& meta, const RenderConfig& cfg, const FrameParams& fp, const ColorPreset& theme);
     void drawSplitLyricsHud(const TrackMetadata& meta, const RenderConfig& cfg, const FrameParams& fp, const ColorPreset& theme);
-    void drawPlayheadFx(float x0, float px, float barY, float thick, float s, const RenderConfig& cfg, const ColorPreset& theme, const Float3& coreCol);
+    void drawPlayheadFx(float x0, float px, float barY, float thick, float s, double timeSec, const RenderConfig& cfg, const ColorPreset& theme, const Float3& coreCol);
     void runBlurPass(ID3D11ShaderResourceView* src, ID3D11RenderTargetView* dst, int w, int h, float dx, float dy);
 
     int width_ = 1920;

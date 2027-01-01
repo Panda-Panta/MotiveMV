@@ -80,7 +80,7 @@ enum CtrlId : int {
     ID_CMB_PLAYHEAD_COLOR_MODE,
     ID_BTN_PICK_PLAYHEAD_COLOR,
     ID_PARAM_SLIDER_BASE = 2200, // 2200..2214
-    ID_STYLE_SLIDER_BASE = 2250  // 2250..2257
+    ID_STYLE_SLIDER_BASE = 2250  // 2250..2258
 };
 
 enum SliderIdx : int {
@@ -133,10 +133,11 @@ enum StyleSliderIdx : int {
     SS_COVER_SIZE,
     SS_BAR_THICK,
     SS_TITLES_GLOW,
-    SS_PLAYHEAD_FX
+    SS_PLAYHEAD_RING,
+    SS_PLAYHEAD_TRAIL
 };
 
-constexpr SliderMeta kStyleSliderDefs[8] = {
+constexpr SliderMeta kStyleSliderDefs[9] = {
     {L"标题字号 (px)",     24,  80},
     {L"作者字号 (px)",     14,  48},
     {L"歌词字号 (px)",     18,  56},
@@ -144,7 +145,8 @@ constexpr SliderMeta kStyleSliderDefs[8] = {
     {L"封面尺寸 (%)",      20, 100},
     {L"进度条粗细 (px)",   10,  60},
     {L"文字发光强度",       0, 200},
-    {L"圆点外环曳光",       0, 200}
+    {L"圆点发光外环",       0, 200},
+    {L"流星拖尾曳光",       0, 200}
 };
 
 enum ToggleIdx : int {
@@ -181,7 +183,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
+            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_RING, SS_PLAYHEAD_TRAIL
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
@@ -199,7 +201,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
+            SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_RING, SS_PLAYHEAD_TRAIL
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS, TG_SHOW_TIME
@@ -217,7 +219,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
+            SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_RING, SS_PLAYHEAD_TRAIL
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
@@ -235,7 +237,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
+            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_RING, SS_PLAYHEAD_TRAIL
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
@@ -1233,9 +1235,10 @@ void AppWindow::pushConfigToParamControls() {
     setSt(SS_LYRICS_SIZE, static_cast<int>(std::round(cfg_.lyricsFontSize)));
     setSt(SS_TIME_SIZE,   static_cast<int>(std::round(cfg_.timeFontSize)));
     setSt(SS_COVER_SIZE,  static_cast<int>(std::round(cfg_.coverArtScalePct)));
-    setSt(SS_BAR_THICK,   static_cast<int>(std::round(cfg_.progressBarThick * 10.0f)));
-    setSt(SS_TITLES_GLOW, static_cast<int>(std::round(cfg_.titlesGlowStrength * 100.0f)));
-    setSt(SS_PLAYHEAD_FX, static_cast<int>(std::round(cfg_.playheadFxStrength * 100.0f)));
+    setSt(SS_BAR_THICK,      static_cast<int>(std::round(cfg_.progressBarThick * 10.0f)));
+    setSt(SS_TITLES_GLOW,    static_cast<int>(std::round(cfg_.titlesGlowStrength * 100.0f)));
+    setSt(SS_PLAYHEAD_RING,  static_cast<int>(std::round(cfg_.playheadRingStrength * 100.0f)));
+    setSt(SS_PLAYHEAD_TRAIL, static_cast<int>(std::round(cfg_.playheadTrailStrength * 100.0f)));
 
     if (!cfg_.fontFamily.empty()) {
         LRESULT fIdx = SendMessageW(cmbFontFamily_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
@@ -1291,7 +1294,8 @@ void AppWindow::pullParamControlsToConfig() {
     cfg_.coverArtScalePct = static_cast<float>(getSt(SS_COVER_SIZE));
     cfg_.progressBarThick = getSt(SS_BAR_THICK) / 10.0f;
     cfg_.titlesGlowStrength = getSt(SS_TITLES_GLOW) / 100.0f;
-    cfg_.playheadFxStrength = getSt(SS_PLAYHEAD_FX) / 100.0f;
+    cfg_.playheadRingStrength = getSt(SS_PLAYHEAD_RING) / 100.0f;
+    cfg_.playheadTrailStrength = getSt(SS_PLAYHEAD_TRAIL) / 100.0f;
 
     int fSel = static_cast<int>(SendMessageW(cmbFontFamily_, CB_GETCURSEL, 0, 0));
     if (fSel >= 0) {
@@ -1339,9 +1343,10 @@ void AppWindow::updateParamValueLabels() {
     setTxt(styleSliders_[SS_LYRICS_SIZE].lblVal, L"%.0fpx",  cfg_.lyricsFontSize);
     setTxt(styleSliders_[SS_TIME_SIZE].lblVal,   L"%.0fpx",  cfg_.timeFontSize);
     setTxt(styleSliders_[SS_COVER_SIZE].lblVal,  L"%.0f%%",  cfg_.coverArtScalePct);
-    setTxt(styleSliders_[SS_BAR_THICK].lblVal,   L"%.1fpx",  cfg_.progressBarThick);
-    setTxt(styleSliders_[SS_TITLES_GLOW].lblVal, L"%.0f%%",  cfg_.titlesGlowStrength * 100.0f);
-    setTxt(styleSliders_[SS_PLAYHEAD_FX].lblVal, L"%.0f%%",  cfg_.playheadFxStrength * 100.0f);
+    setTxt(styleSliders_[SS_BAR_THICK].lblVal,      L"%.1fpx",  cfg_.progressBarThick);
+    setTxt(styleSliders_[SS_TITLES_GLOW].lblVal,    L"%.0f%%",  cfg_.titlesGlowStrength * 100.0f);
+    setTxt(styleSliders_[SS_PLAYHEAD_RING].lblVal,  L"%.0f%%",  cfg_.playheadRingStrength * 100.0f);
+    setTxt(styleSliders_[SS_PLAYHEAD_TRAIL].lblVal, L"%.0f%%",  cfg_.playheadTrailStrength * 100.0f);
 }
 
 void AppWindow::paintBackgroundAndCards(HDC hdc, int W, int H) {
@@ -1613,7 +1618,7 @@ void AppWindow::layoutControls(int W, int H) {
         int col = visSt % 2;
         int row = visSt / 2;
         int cx = rightX + col * (sColW + 18);
-        int cy = sy + row * 56;
+        int cy = sy + row * 52;
         place(styleSliders_[i].lblName, cx,              cy,      sColW - 64, 18);
         place(styleSliders_[i].lblVal,  cx + sColW - 64, cy,      64,         18);
         place(styleSliders_[i].track,   cx,              cy + 20, sColW,      24);
@@ -1621,7 +1626,7 @@ void AppWindow::layoutControls(int W, int H) {
     }
 
     int stRows = (visSt + 1) / 2;
-    int chkY = sy + stRows * 56 + 16;
+    int chkY = sy + stRows * 52 + 14;
     int chkW = (rightW - 16) / 3;
     int visChk = 0;
     for (ToggleIdx tIdx : manifest.smallToggles) {
