@@ -39,6 +39,7 @@ private:
     void relayoutCurrentClient();
     bool isSliderApplicable(int idx, VisualTemplateId tmpl) const;
     bool isStyleSliderApplicable(int idx, VisualTemplateId tmpl) const;
+    bool isLyricsTransitionApplicable(VisualTemplateId tmpl) const;
     bool isCheckboxApplicable(HWND chk, VisualTemplateId tmpl) const;
     HWND toggleHwndFromIndex(int toggleIdx) const;
     void rebuildLyricsPosCombo(VisualTemplateId tmpl, LyricsPosition desiredPos);
@@ -153,8 +154,8 @@ private:
     HWND lblBg_ = nullptr, edtBg_ = nullptr, btnBrowseBg_ = nullptr, btnSyncBg_ = nullptr, btnClearBg_ = nullptr;
     HWND lblLyrics_ = nullptr, edtLyrics_ = nullptr, btnImportLyrics_ = nullptr, btnClearLyrics_ = nullptr;
 
-    // Tab 1: 15 Live Visual FX Sliders + Actions
-    static constexpr int kNumSliders = 15;
+    // Tab 1: 16 Live Visual FX Sliders + Beat Blur Toggle + Actions
+    static constexpr int kNumSliders = 16;
     static constexpr int kNumStyleSliders = 9;
     struct ParamSlider {
         HWND lblName = nullptr;
@@ -162,15 +163,21 @@ private:
         HWND track = nullptr;
     };
     std::array<ParamSlider, kNumSliders> paramSliders_{};
+    HWND chkBeatBlur_ = nullptr;
     HWND btnApplyFft_ = nullptr;
     HWND btnResetDefaults_ = nullptr;
 
-    // Tab 2: Typography, Font Family, Weight, Text/Playhead Color, 8 Size/FX Sliders & 7 Modern Toggle Switches
+    // Tab 2: Typography (Title/Artist & Lyrics Separate Fonts/Weights), Text/Playhead Color,
+    // 9 Size/FX Sliders, Lyrics Transition Switch/Style & 7 Modern Toggle Switches
     HWND lblFontFamily_ = nullptr, cmbFontFamily_ = nullptr;
     HWND lblFontWeight_ = nullptr, cmbFontWeight_ = nullptr;
+    HWND lblLyricsFontFamily_ = nullptr, cmbLyricsFontFamily_ = nullptr;
+    HWND lblLyricsFontWeight_ = nullptr, cmbLyricsFontWeight_ = nullptr;
     HWND lblTextColorMode_ = nullptr, cmbTextColorMode_ = nullptr, btnPickTextColor_ = nullptr;
     HWND lblPlayheadColorMode_ = nullptr, cmbPlayheadColorMode_ = nullptr, btnPickPlayheadColor_ = nullptr;
     std::array<ParamSlider, kNumStyleSliders> styleSliders_{};
+    HWND chkLyricsTransition_ = nullptr;
+    HWND lblLyricsTransitionStyle_ = nullptr, cmbLyricsTransitionStyle_ = nullptr;
     HWND chkShowCover_ = nullptr;
     HWND chkShowTitles_ = nullptr;
     HWND chkShowProgress_ = nullptr;

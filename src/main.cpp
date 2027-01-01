@@ -144,10 +144,15 @@ int runCliMode(const std::vector<std::wstring>& args) {
                    "  --flare <0..1.5>      Bottom optical flare strength (all templates)\n"
                    "  --bg-blur <0..2.5>    Background blur intensity\n"
                    "  --bg-darken <0..0.85> Background darken veil\n"
+                   "  --beat-zoom <0..2>    Beat breathing zoom intensity\n"
+                   "  --beat-blur <0..2>    Beat-reactive extra background blur (0=off)\n"
                    "  --load-preset <name|path> Load saved parameter preset (.ini)\n"
                    "  --save-preset <name|path> Save current parameters as preset (.ini)\n"
-                   "  --font <name>         System font family (e.g. 'Segoe UI', 'Microsoft YaHei UI')\n"
-                   "  --font-weight <n>     300|400|600|700\n"
+                   "  --font <name>         Title/Artist font family (e.g. 'Segoe UI', 'Microsoft YaHei UI')\n"
+                   "  --font-weight <n>     Title/Artist font weight: 300|400|600|700\n"
+                   "  --lyrics-font <name>  Lyrics independent font family\n"
+                   "  --lyrics-font-weight <n> Lyrics font weight: 300|400|600|700\n"
+                   "  --lyrics-transition <off|fade> Single-line lyrics transition (spikes/linear)\n"
                    "  --title-size <px>     Title font size @ 1080p (default: 48)\n"
                    "  --artist-size <px>    Artist font size @ 1080p (default: 27)\n"
                    "  --lyric-size <px>     Lyrics font size @ 1080p (default: 34)\n"
@@ -233,10 +238,28 @@ int runCliMode(const std::vector<std::wstring>& args) {
             cfg.bgBlurStrength = std::stof(nextVal());
         } else if (a == L"--bg-darken") {
             cfg.bgDarken = std::stof(nextVal());
+        } else if (a == L"--beat-zoom") {
+            cfg.beatZoomStrength = std::clamp(std::stof(nextVal()), 0.0f, 2.0f);
+        } else if (a == L"--beat-blur") {
+            float bb = std::clamp(std::stof(nextVal()), 0.0f, 2.0f);
+            cfg.beatBlurEnabled = (bb > 0.005f);
+            if (bb > 0.005f) cfg.beatBlurStrength = bb;
         } else if (a == L"--font") {
             cfg.fontFamily = nextVal();
         } else if (a == L"--font-weight") {
             cfg.fontWeight = std::stoi(nextVal());
+        } else if (a == L"--lyrics-font") {
+            cfg.lyricsFontFamily = nextVal();
+        } else if (a == L"--lyrics-font-weight") {
+            cfg.lyricsFontWeight = std::stoi(nextVal());
+        } else if (a == L"--lyrics-transition") {
+            std::wstring lt = toLowerW(nextVal());
+            if (lt == L"off" || lt == L"none" || lt == L"hard" || lt == L"cut" || lt == L"0") {
+                cfg.lyricsTransitionEnabled = false;
+            } else {
+                cfg.lyricsTransitionEnabled = true;
+                cfg.lyricsTransitionStyle = motive::LyricsTransitionStyle::Fade;
+            }
         } else if (a == L"--title-size") {
             cfg.titleFontSize = std::stof(nextVal());
         } else if (a == L"--artist-size") {

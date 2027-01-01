@@ -432,6 +432,8 @@ bool GpuRenderer::createRenderTargets(std::wstring& outError) {
     bool ok = true;
     ok &= makeRT(halfW, halfH, DXGI_FORMAT_R16G16B16A16_FLOAT, bgBlurA_);
     ok &= makeRT(halfW, halfH, DXGI_FORMAT_R16G16B16A16_FLOAT, bgBlurB_);
+    ok &= makeRT(halfW, halfH, DXGI_FORMAT_R16G16B16A16_FLOAT, bgBlurDeepA_);
+    ok &= makeRT(halfW, halfH, DXGI_FORMAT_R16G16B16A16_FLOAT, bgBlurDeepB_);
     ok &= makeRT(width_, height_, DXGI_FORMAT_R16G16B16A16_FLOAT, bgScene_);
     ok &= makeRT(width_, height_, DXGI_FORMAT_R16G16B16A16_FLOAT, visScene_);
     ok &= makeRT(halfW, halfH, DXGI_FORMAT_R16G16B16A16_FLOAT, tightGlowA_);
@@ -495,29 +497,38 @@ bool GpuRenderer::createRenderTargets(std::wstring& outError) {
 
 bool GpuRenderer::createTextFormats(const RenderConfig& cfg) {
     float s = static_cast<float>(height_) / 1080.0f;
-    std::wstring family = cfg.fontFamily.empty() ? L"Microsoft YaHei UI" : cfg.fontFamily;
-    DWRITE_FONT_WEIGHT baseW = DWRITE_FONT_WEIGHT_NORMAL;
-    DWRITE_FONT_WEIGHT boldW = DWRITE_FONT_WEIGHT_SEMI_BOLD;
-    if (cfg.fontWeight <= 300) {
-        baseW = DWRITE_FONT_WEIGHT_LIGHT;
-        boldW = DWRITE_FONT_WEIGHT_NORMAL;
-    } else if (cfg.fontWeight >= 700) {
-        baseW = DWRITE_FONT_WEIGHT_SEMI_BOLD;
-        boldW = DWRITE_FONT_WEIGHT_BOLD;
-    } else if (cfg.fontWeight >= 600) {
-        baseW = DWRITE_FONT_WEIGHT_MEDIUM;
-        boldW = DWRITE_FONT_WEIGHT_BOLD;
-    }
+    std::wstring titleFamily = cfg.fontFamily.empty() ? L"Microsoft YaHei UI" : cfg.fontFamily;
+    std::wstring lyricFamily = cfg.lyricsFontFamily.empty() ? titleFamily : cfg.lyricsFontFamily;
+
+    auto mapWeights = [](int w, DWRITE_FONT_WEIGHT& baseOut, DWRITE_FONT_WEIGHT& boldOut) {
+        baseOut = DWRITE_FONT_WEIGHT_NORMAL;
+        boldOut = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+        if (w <= 300) {
+            baseOut = DWRITE_FONT_WEIGHT_LIGHT;
+            boldOut = DWRITE_FONT_WEIGHT_NORMAL;
+        } else if (w >= 700) {
+            baseOut = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+            boldOut = DWRITE_FONT_WEIGHT_BOLD;
+        } else if (w >= 600) {
+            baseOut = DWRITE_FONT_WEIGHT_MEDIUM;
+            boldOut = DWRITE_FONT_WEIGHT_BOLD;
+        }
+    };
+
+    DWRITE_FONT_WEIGHT titleBaseW{}, titleBoldW{};
+    DWRITE_FONT_WEIGHT lyricBaseW{}, lyricBoldW{};
+    mapWeights(cfg.fontWeight, titleBaseW, titleBoldW);
+    mapWeights(cfg.lyricsFontWeight, lyricBaseW, lyricBoldW);
 
     float titlePx  = std::clamp(cfg.titleFontSize, 16.0f, 110.0f);
     float artistPx = std::clamp(cfg.artistFontSize, 12.0f, 72.0f);
     float lyricPx  = std::clamp(cfg.lyricsFontSize, 14.0f, 80.0f);
     float timePx   = std::clamp(cfg.timeFontSize, 14.0f, 72.0f);
 
-    auto mk = [&](float px, DWRITE_FONT_WEIGHT weight, DWRITE_TEXT_ALIGNMENT align, bool wrap, ComPtr<IDWriteTextFormat>& dst) {
+    auto mk = [&](const std::wstring& fam, float px, DWRITE_FONT_WEIGHT weight, DWRITE_TEXT_ALIGNMENT align, bool wrap, ComPtr<IDWriteTextFormat>& dst) {
         dst.reset();
         if (FAILED(dwriteFactory_->CreateTextFormat(
-                family.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                fam.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                 px * s, L"zh-CN", dst.put()))) {
             return false;
         }
@@ -527,24 +538,26 @@ bool GpuRenderer::createTextFormats(const RenderConfig& cfg) {
     };
 
     bool ok = true;
-    ok &= mk(artistPx,                 baseW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtArtist_);
-    ok &= mk(titlePx,                  baseW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtTitle_);
-    ok &= mk(timePx,                   baseW, DWRITE_TEXT_ALIGNMENT_TRAILING, false, fmtTime_);
-    ok &= mk(lyricPx,                  boldW, DWRITE_TEXT_ALIGNMENT_CENTER,   true,  fmtLyricMain_);
-    ok &= mk(lyricPx * 0.68f,          baseW, DWRITE_TEXT_ALIGNMENT_CENTER,   true,  fmtLyricSub_);
+    ok &= mk(titleFamily, artistPx,                 titleBaseW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtArtist_);
+    ok &= mk(titleFamily, titlePx,                  titleBaseW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtTitle_);
+    ok &= mk(titleFamily, timePx,                   titleBaseW, DWRITE_TEXT_ALIGNMENT_TRAILING, false, fmtTime_);
+    ok &= mk(lyricFamily, lyricPx,                  lyricBoldW, DWRITE_TEXT_ALIGNMENT_CENTER,   true,  fmtLyricMain_);
+    ok &= mk(lyricFamily, lyricPx * 0.68f,          lyricBaseW, DWRITE_TEXT_ALIGNMENT_CENTER,   true,  fmtLyricSub_);
 
-    // Split Lyrics & Disc Player typography scales smoothly with user's chosen sizes!
-    ok &= mk(titlePx * 0.78f,          boldW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtSplitTitle_);
-    ok &= mk(artistPx * 0.72f,         baseW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtSplitMeta_);
-    ok &= mk(lyricPx * 0.92f,          boldW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollActive_);
-    ok &= mk(lyricPx * 0.76f,          boldW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollActiveSub_);
-    ok &= mk(lyricPx * 0.76f,          baseW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollInactive_);
-    ok &= mk(lyricPx * 0.64f,          baseW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollInactiveSub_);
-    ok &= mk(std::clamp(artistPx * 0.76f, 15.0f, 30.0f), boldW, DWRITE_TEXT_ALIGNMENT_LEADING, false, fmtMiniTitle_);
-    ok &= mk(std::clamp(artistPx * 0.60f, 13.0f, 24.0f), baseW, DWRITE_TEXT_ALIGNMENT_LEADING, false, fmtMiniArtist_);
+    // Split Lyrics & Disc Player typography scales smoothly with user's chosen sizes & independent fonts!
+    ok &= mk(titleFamily, titlePx * 0.78f,          titleBoldW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtSplitTitle_);
+    ok &= mk(titleFamily, artistPx * 0.72f,         titleBaseW, DWRITE_TEXT_ALIGNMENT_LEADING,  false, fmtSplitMeta_);
+    ok &= mk(lyricFamily, lyricPx * 0.92f,          lyricBoldW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollActive_);
+    ok &= mk(lyricFamily, lyricPx * 0.76f,          lyricBoldW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollActiveSub_);
+    ok &= mk(lyricFamily, lyricPx * 0.76f,          lyricBaseW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollInactive_);
+    ok &= mk(lyricFamily, lyricPx * 0.64f,          lyricBaseW, DWRITE_TEXT_ALIGNMENT_LEADING,  true,  fmtScrollInactiveSub_);
+    ok &= mk(titleFamily, std::clamp(artistPx * 0.76f, 15.0f, 30.0f), titleBoldW, DWRITE_TEXT_ALIGNMENT_LEADING, false, fmtMiniTitle_);
+    ok &= mk(titleFamily, std::clamp(artistPx * 0.60f, 13.0f, 24.0f), titleBaseW, DWRITE_TEXT_ALIGNMENT_LEADING, false, fmtMiniArtist_);
 
-    cachedFontFamily_ = family;
+    cachedFontFamily_ = titleFamily;
     cachedFontWeight_ = cfg.fontWeight;
+    cachedLyricsFontFamily_ = lyricFamily;
+    cachedLyricsFontWeight_ = cfg.lyricsFontWeight;
     cachedTitlePx_ = titlePx;
     cachedArtistPx_ = artistPx;
     cachedLyricsPx_ = lyricPx;
@@ -555,8 +568,11 @@ bool GpuRenderer::createTextFormats(const RenderConfig& cfg) {
 
 void GpuRenderer::ensureTextFormats(const RenderConfig& cfg) {
     std::wstring fam = cfg.fontFamily.empty() ? L"Microsoft YaHei UI" : cfg.fontFamily;
+    std::wstring lyrFam = cfg.lyricsFontFamily.empty() ? fam : cfg.lyricsFontFamily;
     if (fam != cachedFontFamily_ ||
         cfg.fontWeight != cachedFontWeight_ ||
+        lyrFam != cachedLyricsFontFamily_ ||
+        cfg.lyricsFontWeight != cachedLyricsFontWeight_ ||
         std::abs(cfg.titleFontSize - cachedTitlePx_) > 0.2f ||
         std::abs(cfg.artistFontSize - cachedArtistPx_) > 0.2f ||
         std::abs(cfg.lyricsFontSize - cachedLyricsPx_) > 0.2f ||
@@ -1058,8 +1074,8 @@ void GpuRenderer::drawSplitLyricsHud(
             cachedLinesCount_ != lines.size() ||
             std::abs(cachedLayoutWidth_ - rightW) > 0.5f ||
             std::abs(cachedLayoutFontKey_ - cfg.lyricsFontSize) > 0.1f ||
-            cachedLayoutFamily_ != cachedFontFamily_ ||
-            cachedLayoutWeight_ != cachedFontWeight_) {
+            cachedLayoutFamily_ != cachedLyricsFontFamily_ ||
+            cachedLayoutWeight_ != cachedLyricsFontWeight_) {
             cachedLineMetrics_.resize(n);
             for (int i = 0; i < n; ++i) {
                 cachedLineMetrics_[i].hInactiveMain = measureTextH(lines[i].primary, fmtScrollInactive_.get());
@@ -1071,8 +1087,8 @@ void GpuRenderer::drawSplitLyricsHud(
             cachedLinesCount_ = lines.size();
             cachedLayoutWidth_ = rightW;
             cachedLayoutFontKey_ = cfg.lyricsFontSize;
-            cachedLayoutFamily_ = cachedFontFamily_;
-            cachedLayoutWeight_ = cachedFontWeight_;
+            cachedLayoutFamily_ = cachedLyricsFontFamily_;
+            cachedLayoutWeight_ = cachedLyricsFontWeight_;
         }
 
         float gapSub = 6.0f * s * lyrScale;
@@ -1559,6 +1575,12 @@ void GpuRenderer::renderFrame(
     fcb.deepA = (sharpArtSrv != nullptr && cfg.showCoverArt) ? 1.0f : 0.0f;
     fcb.pDx = std::clamp(cfg.titlesGlowStrength, 0.0f, 2.0f);
     fcb.pDy = cfg.enableFilmNoise ? 0.02f : 0.0f;
+    float beatExtraBlur = 0.0f;
+    if (cfg.beatBlurEnabled && cfg.beatBlurStrength > 0.005f && cfg.beatZoomStrength > 0.005f && hasBgImage_) {
+        float zoomScale = std::clamp(0.45f + 0.55f * cfg.beatZoomStrength, 0.0f, 1.55f);
+        float impulse = std::pow(std::clamp(fp.bass, 0.0f, 1.25f), 1.15f);
+        beatExtraBlur = std::clamp(impulse * cfg.beatBlurStrength * zoomScale, 0.0f, 2.5f);
+    }
     ctx_->UpdateSubresource(cbFrame_.get(), 0, nullptr, &fcb, 0, 0);
 
     SpectrumCBData scb{};
@@ -1588,8 +1610,25 @@ void GpuRenderer::renderFrame(
     D3D11_VIEWPORT halfVp{0, 0, static_cast<float>(radialHalf_.w), static_cast<float>(radialHalf_.h), 0, 1};
     const float clearZero[4] = {0, 0, 0, 0};
 
-    // === Pass 1: Background ===
+    // === Pass 1: Background (with optional true optical beat-reactive Gaussian blur deepening) ===
     {
+        ID3D11ShaderResourceView* activeBgBlurSrv = bgBlurB_.srv.get();
+        if (beatExtraBlur > 0.01f && bgBlurDeepA_.rtv && bgBlurDeepB_.rtv) {
+            float radii[3] = {
+                std::min(1.65f, beatExtraBlur * 1.15f),
+                beatExtraBlur * 2.15f,
+                beatExtraBlur * 3.50f
+            };
+            ID3D11ShaderResourceView* src = bgBlurB_.srv.get();
+            for (float rad : radii) {
+                if (rad <= 0.01f) continue;
+                runBlurPass(src, bgBlurDeepA_.rtv.get(), bgBlurDeepA_.w, bgBlurDeepA_.h, rad, 0.0f);
+                runBlurPass(bgBlurDeepA_.srv.get(), bgBlurDeepB_.rtv.get(), bgBlurDeepB_.w, bgBlurDeepB_.h, 0.0f, rad);
+                src = bgBlurDeepB_.srv.get();
+            }
+            activeBgBlurSrv = bgBlurDeepB_.srv.get();
+        }
+
         ctx_->RSSetViewports(1, &fullVp);
         ID3D11RenderTargetView* rtv = bgScene_.rtv.get();
         ctx_->OMSetRenderTargets(1, &rtv, nullptr);
@@ -1599,15 +1638,14 @@ void GpuRenderer::renderFrame(
         ctx_->PSSetSamplers(0, 1, linSamps);
         if (isSplitOrDisc) {
             ctx_->PSSetShader(psSplitAndDiscBg_.get(), nullptr, 0);
-            ID3D11ShaderResourceView* srvs[2] = { bgBlurB_.srv.get(), sharpArtSrv };
+            ID3D11ShaderResourceView* srvs[2] = { activeBgBlurSrv, sharpArtSrv };
             ctx_->PSSetShaderResources(0, 2, srvs);
             ctx_->Draw(3, 0);
             ID3D11ShaderResourceView* nulls[2] = {};
             ctx_->PSSetShaderResources(0, 2, nulls);
         } else {
             ctx_->PSSetShader(psBackground_.get(), nullptr, 0);
-            ID3D11ShaderResourceView* srv = bgBlurB_.srv.get();
-            ctx_->PSSetShaderResources(0, 1, &srv);
+            ctx_->PSSetShaderResources(0, 1, &activeBgBlurSrv);
             ctx_->Draw(3, 0);
             ID3D11ShaderResourceView* nullSrv = nullptr;
             ctx_->PSSetShaderResources(0, 1, &nullSrv);

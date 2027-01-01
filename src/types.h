@@ -53,6 +53,10 @@ enum class LyricsPosition : int {
     Hidden = 2
 };
 
+enum class LyricsTransitionStyle : int {
+    Fade = 0
+};
+
 enum class EncoderPreference : int {
     AutoGpu = 0,
     NvencH264 = 1,
@@ -112,6 +116,8 @@ struct RenderConfig {
     float bgBlurStrength = 1.0f;    // 0.0..2.5 (AE Gaussian Blur 2 = 20px at 1.0)
     float bgDarken = 0.38f;         // 0.0..0.85 (AE 5. Background Opacity = 60% -> ~38-40% dim!)
     float beatZoomStrength = 0.70f; // 0.0..2.0 (AE Camera/Circle beat pulsation)
+    bool beatBlurEnabled = false;   // Whether beat breathing zoom deepens background blur
+    float beatBlurStrength = 0.80f; // 0.0..2.0 (Amplitude of beat-reactive extra background blur)
 
     // Component toggles
     bool showCoverArt = true;
@@ -123,8 +129,12 @@ struct RenderConfig {
     bool enableFilmNoise = true;            // Matches AE Controls [8]: ADBE Noise 2.0% anti-banding grain!
 
     // Rich Typography & HUD Layout Parameters (all live-editable!)
-    std::wstring fontFamily = L"Microsoft YaHei UI";
-    int fontWeight = 400;           // 300=Light, 400=Regular, 600=SemiBold, 700=Bold
+    std::wstring fontFamily = L"Microsoft YaHei UI";       // Title / Artist / Time font family
+    int fontWeight = 400;                                  // 300=Light, 400=Regular, 600=SemiBold, 700=Bold
+    std::wstring lyricsFontFamily = L"Microsoft YaHei UI"; // Lyrics independent font family
+    int lyricsFontWeight = 400;                            // 300=Light, 400=Regular, 600=SemiBold, 700=Bold
+    bool lyricsTransitionEnabled = true;                   // Templates 0 & 3: false=HardCut, true=style
+    LyricsTransitionStyle lyricsTransitionStyle = LyricsTransitionStyle::Fade;
     float titleFontSize = 48.0f;    // 24..80 px @ 1080p
     float artistFontSize = 27.0f;   // 14..48 px @ 1080p
     float lyricsFontSize = 34.0f;   // 18..56 px @ 1080p (Split Lyrics uses this for active line too!)

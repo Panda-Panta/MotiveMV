@@ -8,7 +8,10 @@ namespace motive {
 class LyricsTimeline {
 public:
     void parse(const std::wstring& rawText, double totalDurationSec);
-    ActiveLyricState evaluate(double timeSec) const;
+    ActiveLyricState evaluate(
+        double timeSec,
+        bool transitionEnabled = true,
+        LyricsTransitionStyle style = LyricsTransitionStyle::Fade) const;
     ScrollLyricsState evaluateScroll(double timeSec) const;
 
     bool empty() const { return lines_.empty(); }

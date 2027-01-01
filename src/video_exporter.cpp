@@ -391,7 +391,7 @@ ExportResult exportMusicVideo(
         fp.bass = analysis->frameBass(f);
         fp.rms = analysis->frameRms(f);
         if (cfg.lyricsPos != LyricsPosition::Hidden && !lyrics.empty()) {
-            fp.lyric = lyrics.evaluate(fp.timeSec);
+            fp.lyric = lyrics.evaluate(fp.timeSec, cfg.lyricsTransitionEnabled, cfg.lyricsTransitionStyle);
             fp.scrollLyrics = lyrics.evaluateScroll(fp.timeSec);
         }
 

@@ -82,6 +82,8 @@ void writeTemplateFields(std::ostringstream& oss, const RenderConfig& cfg, bool 
     oss << "bgBlurStrength=" << fmtFloat(cfg.bgBlurStrength) << "\n";
     oss << "bgDarken=" << fmtFloat(cfg.bgDarken) << "\n";
     oss << "beatZoomStrength=" << fmtFloat(cfg.beatZoomStrength) << "\n";
+    oss << "beatBlurEnabled=" << (cfg.beatBlurEnabled ? 1 : 0) << "\n";
+    oss << "beatBlurStrength=" << fmtFloat(cfg.beatBlurStrength) << "\n";
 
     oss << "showCoverArt=" << (cfg.showCoverArt ? 1 : 0) << "\n";
     oss << "showTitles=" << (cfg.showTitles ? 1 : 0) << "\n";
@@ -93,6 +95,10 @@ void writeTemplateFields(std::ostringstream& oss, const RenderConfig& cfg, bool 
 
     oss << "fontFamily=" << wideToUtf8(cfg.fontFamily) << "\n";
     oss << "fontWeight=" << cfg.fontWeight << "\n";
+    oss << "lyricsFontFamily=" << wideToUtf8(cfg.lyricsFontFamily) << "\n";
+    oss << "lyricsFontWeight=" << cfg.lyricsFontWeight << "\n";
+    oss << "lyricsTransitionEnabled=" << (cfg.lyricsTransitionEnabled ? 1 : 0) << "\n";
+    oss << "lyricsTransitionStyle=" << static_cast<int>(cfg.lyricsTransitionStyle) << "\n";
     oss << "titleFontSize=" << fmtFloat(cfg.titleFontSize) << "\n";
     oss << "artistFontSize=" << fmtFloat(cfg.artistFontSize) << "\n";
     oss << "lyricsFontSize=" << fmtFloat(cfg.lyricsFontSize) << "\n";
@@ -148,6 +154,10 @@ bool applyKeyValueToConfig(const std::string& k, const std::string& v, RenderCon
             cfg.bgDarken = std::clamp(std::stof(v), 0.0f, 0.85f);
         } else if (k == "beatZoomStrength") {
             cfg.beatZoomStrength = std::clamp(std::stof(v), 0.0f, 2.0f);
+        } else if (k == "beatBlurEnabled") {
+            cfg.beatBlurEnabled = (std::stoi(v) != 0);
+        } else if (k == "beatBlurStrength") {
+            cfg.beatBlurStrength = std::clamp(std::stof(v), 0.0f, 2.0f);
         } else if (k == "showCoverArt") {
             cfg.showCoverArt = (std::stoi(v) != 0);
         } else if (k == "showTitles") {
@@ -166,6 +176,14 @@ bool applyKeyValueToConfig(const std::string& k, const std::string& v, RenderCon
             cfg.fontFamily = utf8ToWide(v);
         } else if (k == "fontWeight") {
             cfg.fontWeight = std::clamp(std::stoi(v), 100, 900);
+        } else if (k == "lyricsFontFamily" && !v.empty()) {
+            cfg.lyricsFontFamily = utf8ToWide(v);
+        } else if (k == "lyricsFontWeight") {
+            cfg.lyricsFontWeight = std::clamp(std::stoi(v), 100, 900);
+        } else if (k == "lyricsTransitionEnabled") {
+            cfg.lyricsTransitionEnabled = (std::stoi(v) != 0);
+        } else if (k == "lyricsTransitionStyle") {
+            cfg.lyricsTransitionStyle = static_cast<LyricsTransitionStyle>(std::clamp(std::stoi(v), 0, 0));
         } else if (k == "titleFontSize") {
             cfg.titleFontSize = std::clamp(std::stof(v), 24.0f, 80.0f);
         } else if (k == "artistFontSize") {
@@ -263,6 +281,8 @@ void copyTemplateParams(const RenderConfig& src, RenderConfig& dst) {
     dst.bgBlurStrength           = src.bgBlurStrength;
     dst.bgDarken                 = src.bgDarken;
     dst.beatZoomStrength         = src.beatZoomStrength;
+    dst.beatBlurEnabled          = src.beatBlurEnabled;
+    dst.beatBlurStrength         = src.beatBlurStrength;
 
     dst.showCoverArt             = src.showCoverArt;
     dst.showTitles               = src.showTitles;
@@ -274,6 +294,10 @@ void copyTemplateParams(const RenderConfig& src, RenderConfig& dst) {
 
     dst.fontFamily               = src.fontFamily;
     dst.fontWeight               = src.fontWeight;
+    dst.lyricsFontFamily         = src.lyricsFontFamily;
+    dst.lyricsFontWeight         = src.lyricsFontWeight;
+    dst.lyricsTransitionEnabled  = src.lyricsTransitionEnabled;
+    dst.lyricsTransitionStyle    = src.lyricsTransitionStyle;
     dst.titleFontSize            = src.titleFontSize;
     dst.artistFontSize           = src.artistFontSize;
     dst.lyricsFontSize           = src.lyricsFontSize;
@@ -345,6 +369,8 @@ bool loadPresetFromFile(const std::wstring& filePath, RenderConfig& cfg, std::ws
 
     std::string line;
     bool loadedAny = false;
+    bool seenLyricsFont = false;
+    bool seenLyricsWeight = false;
     while (std::getline(ifs, line)) {
         if (line.size() >= 3 &&
             static_cast<unsigned char>(line[0]) == 0xEF &&
@@ -358,6 +384,8 @@ bool loadPresetFromFile(const std::wstring& filePath, RenderConfig& cfg, std::ws
         if (eq == std::string::npos) continue;
         std::string k = trimAscii(trimmed.substr(0, eq));
         std::string v = trimAscii(trimmed.substr(eq + 1));
+        if (k == "lyricsFontFamily") seenLyricsFont = true;
+        if (k == "lyricsFontWeight") seenLyricsWeight = true;
         if (applyKeyValueToConfig(k, v, cfg)) loadedAny = true;
     }
 
@@ -365,6 +393,8 @@ bool loadPresetFromFile(const std::wstring& filePath, RenderConfig& cfg, std::ws
         outError = L"配置文件内容无效或为空。";
         return false;
     }
+    if (!seenLyricsFont) cfg.lyricsFontFamily = cfg.fontFamily;
+    if (!seenLyricsWeight) cfg.lyricsFontWeight = cfg.fontWeight;
     return true;
 }
 
@@ -442,6 +472,10 @@ bool loadAutoSettings(AppAutoSettings& st) {
     RenderConfig legacyCfg;
     bool hasSections = false;
     bool loadedAny = false;
+    bool seenLyricsFont[4] = {};
+    bool seenLyricsWeight[4] = {};
+    bool seenLegacyLyricsFont = false;
+    bool seenLegacyLyricsWeight = false;
 
     while (std::getline(ifs, line)) {
         if (line.size() >= 3 &&
@@ -466,6 +500,8 @@ bool loadAutoSettings(AppAutoSettings& st) {
 
         if (!hasSections) {
             // Backwards-compatible migration from flat v3 settings.ini
+            if (k == "lyricsFontFamily") seenLegacyLyricsFont = true;
+            if (k == "lyricsFontWeight") seenLegacyLyricsWeight = true;
             if (applyKeyValueToConfig(k, v, legacyCfg)) loadedAny = true;
             continue;
         }
@@ -506,6 +542,8 @@ bool loadAutoSettings(AppAutoSettings& st) {
         } else if (section.rfind("template_", 0) == 0 && section.size() == 10) {
             int idx = section[9] - '0';
             if (idx >= 0 && idx < 4) {
+                if (k == "lyricsFontFamily") seenLyricsFont[idx] = true;
+                if (k == "lyricsFontWeight") seenLyricsWeight[idx] = true;
                 if (applyKeyValueToConfig(k, v, st.perTemplate[idx])) {
                     st.perTemplate[idx].templateId = static_cast<VisualTemplateId>(idx);
                     loadedAny = true;
@@ -514,7 +552,16 @@ bool loadAutoSettings(AppAutoSettings& st) {
         }
     }
 
+    if (hasSections) {
+        for (int i = 0; i < 4; ++i) {
+            if (!seenLyricsFont[i]) st.perTemplate[i].lyricsFontFamily = st.perTemplate[i].fontFamily;
+            if (!seenLyricsWeight[i]) st.perTemplate[i].lyricsFontWeight = st.perTemplate[i].fontWeight;
+        }
+    }
+
     if (!hasSections && loadedAny) {
+        if (!seenLegacyLyricsFont) legacyCfg.lyricsFontFamily = legacyCfg.fontFamily;
+        if (!seenLegacyLyricsWeight) legacyCfg.lyricsFontWeight = legacyCfg.fontWeight;
         st.activeTemplate = legacyCfg.templateId;
         st.container = legacyCfg.container;
         st.width = legacyCfg.width;

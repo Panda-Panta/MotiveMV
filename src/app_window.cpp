@@ -79,7 +79,12 @@ enum CtrlId : int {
     ID_BTN_DELETE_PRESET,
     ID_CMB_PLAYHEAD_COLOR_MODE,
     ID_BTN_PICK_PLAYHEAD_COLOR,
-    ID_PARAM_SLIDER_BASE = 2200, // 2200..2214
+    ID_CHK_BEAT_BLUR,
+    ID_CMB_LYRICS_FONT_FAMILY,
+    ID_CMB_LYRICS_FONT_WEIGHT,
+    ID_CHK_LYRICS_TRANSITION,
+    ID_CMB_LYRICS_TRANSITION_STYLE,
+    ID_PARAM_SLIDER_BASE = 2200, // 2200..2215
     ID_STYLE_SLIDER_BASE = 2250  // 2250..2258
 };
 
@@ -98,7 +103,8 @@ enum SliderIdx : int {
     SL_FLARE,
     SL_BG_BLUR,
     SL_BG_DARKEN,
-    SL_BEAT_ZOOM
+    SL_BEAT_ZOOM,
+    SL_BEAT_BLUR
 };
 
 struct SliderMeta {
@@ -107,7 +113,7 @@ struct SliderMeta {
     int maxVal;
 };
 
-constexpr SliderMeta kSliderDefs[15] = {
+constexpr SliderMeta kSliderDefs[16] = {
     {L"频谱柱/频段数",   32,  160},
     {L"频谱高度灵敏度",  30,  240},
     {L"起始频率 (Hz)",   20,  300},
@@ -122,7 +128,8 @@ constexpr SliderMeta kSliderDefs[15] = {
     {L"底部光学光晕",     0,  150},
     {L"背景模糊度",       0,  250},
     {L"背景暗化遮罩",     0,   85},
-    {L"节拍呼吸缩放",     0,  200}
+    {L"节拍呼吸缩放",     0,  200},
+    {L"节拍模糊加深幅度", 0,  200}
 };
 
 enum StyleSliderIdx : int {
@@ -165,6 +172,7 @@ struct TemplateUiManifest {
     VisualTemplateId id;
     bool showAlbumField;
     bool splitScrollLyrics;
+    bool supportsLyricsTransition;
     std::initializer_list<SliderIdx> fxSliders;
     std::initializer_list<StyleSliderIdx> styleSliders;
     std::initializer_list<ToggleIdx> smallToggles;
@@ -175,11 +183,12 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         VisualTemplateId::CircularSpikes,
         /*showAlbumField=*/false,
         /*splitScrollLyrics=*/false,
+        /*supportsLyricsTransition=*/true,
         {
             SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
             SL_RADIUS, SL_START_ANGLE, SL_ROT_SPEED,
             SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
-            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM, SL_BEAT_BLUR
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
@@ -194,10 +203,11 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         VisualTemplateId::CoverLyricsBars,
         /*showAlbumField=*/true,
         /*splitScrollLyrics=*/true,
+        /*supportsLyricsTransition=*/false,
         {
             SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
             SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
-            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM, SL_BEAT_BLUR
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
@@ -211,11 +221,12 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         VisualTemplateId::CircularPureBars,
         /*showAlbumField=*/true,
         /*splitScrollLyrics=*/true,
+        /*supportsLyricsTransition=*/false,
         {
             SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
             SL_RADIUS, SL_START_ANGLE, SL_ROT_SPEED,
             SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
-            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM, SL_BEAT_BLUR
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
@@ -230,10 +241,11 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         VisualTemplateId::LinearSpikes,
         /*showAlbumField=*/false,
         /*splitScrollLyrics=*/false,
+        /*supportsLyricsTransition=*/true,
         {
             SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
             SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
-            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM, SL_BEAT_BLUR
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
@@ -836,27 +848,40 @@ void AppWindow::createControls() {
     btnImportLyrics_ = addTab0(mkBtn(L"导入 .lrc...", ID_BTN_IMPORT_LYRICS));
     btnClearLyrics_  = addTab0(mkBtn(L"清空歌词", ID_BTN_CLEAR_LYRICS));
 
-    // Tab 1 Controls: 15 Modern Glowing Sliders + Actions
+    // Tab 1 Controls: 16 Modern Glowing Sliders + Beat Blur Toggle + Actions
     for (int i = 0; i < kNumSliders; ++i) {
         paramSliders_[i].lblName = addTab1(mkLabel(kSliderDefs[i].label, fontSmall_));
         paramSliders_[i].lblVal  = addTab1(mkLabel(L"", fontMono_, SS_RIGHT));
         paramSliders_[i].track   = addTab1(mkSlider(ID_PARAM_SLIDER_BASE + i, kSliderDefs[i].minVal, kSliderDefs[i].maxVal));
     }
 
+    chkBeatBlur_      = addTab1(mkToggle(L"节拍呼吸联动加深背景模糊", ID_CHK_BEAT_BLUR));
     btnApplyFft_      = addTab1(mkBtn(L"刷新音频 FFT", ID_BTN_APPLY_FFT));
     btnResetDefaults_ = addTab1(mkBtn(L"恢复模板默认", ID_BTN_RESET_DEFAULTS));
 
-    // Tab 2 Controls: System Font Picker, Weight, Text Color, 7 Size Sliders & 7 Modern Toggle Switches
-    lblFontFamily_ = addTab2(mkLabel(L"系统字体", fontSmall_));
+    // Tab 2 Controls: Separate Title/Artist & Lyrics Fonts/Weights, Text/Playhead Color,
+    // 9 Size/FX Sliders, Lyrics Transition Switch/Style & 7 Modern Toggle Switches
+    lblFontFamily_ = addTab2(mkLabel(L"标题/作者字体", fontSmall_));
     cmbFontFamily_ = addTab2(mkCombo(ID_CMB_FONT_FAMILY));
-    populateSystemFonts();
 
-    lblFontWeight_ = addTab2(mkLabel(L"字重", fontSmall_));
+    lblFontWeight_ = addTab2(mkLabel(L"标题/作者字重", fontSmall_));
     cmbFontWeight_ = addTab2(mkCombo(ID_CMB_FONT_WEIGHT));
     SendMessageW(cmbFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"细体 Light"));
     SendMessageW(cmbFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"常规 Regular"));
     SendMessageW(cmbFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"半粗 SemiBold"));
     SendMessageW(cmbFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"粗体 Bold"));
+
+    lblLyricsFontFamily_ = addTab2(mkLabel(L"歌词字体", fontSmall_));
+    cmbLyricsFontFamily_ = addTab2(mkCombo(ID_CMB_LYRICS_FONT_FAMILY));
+
+    lblLyricsFontWeight_ = addTab2(mkLabel(L"歌词字重", fontSmall_));
+    cmbLyricsFontWeight_ = addTab2(mkCombo(ID_CMB_LYRICS_FONT_WEIGHT));
+    SendMessageW(cmbLyricsFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"细体 Light"));
+    SendMessageW(cmbLyricsFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"常规 Regular"));
+    SendMessageW(cmbLyricsFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"半粗 SemiBold"));
+    SendMessageW(cmbLyricsFontWeight_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"粗体 Bold"));
+
+    populateSystemFonts();
 
     lblTextColorMode_ = addTab2(mkLabel(L"文字颜色", fontSmall_));
     cmbTextColorMode_ = addTab2(mkCombo(ID_CMB_TEXT_COLOR_MODE));
@@ -877,6 +902,11 @@ void AppWindow::createControls() {
         styleSliders_[i].lblVal  = addTab2(mkLabel(L"", fontMono_, SS_RIGHT));
         styleSliders_[i].track   = addTab2(mkSlider(ID_STYLE_SLIDER_BASE + i, kStyleSliderDefs[i].minVal, kStyleSliderDefs[i].maxVal));
     }
+
+    chkLyricsTransition_      = addTab2(mkToggle(L"歌词转场（关为硬切）", ID_CHK_LYRICS_TRANSITION));
+    lblLyricsTransitionStyle_ = addTab2(mkLabel(L"转场风格", fontSmall_));
+    cmbLyricsTransitionStyle_ = addTab2(mkCombo(ID_CMB_LYRICS_TRANSITION_STYLE));
+    SendMessageW(cmbLyricsTransitionStyle_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"淡入淡出"));
 
     chkShowCover_    = addTab2(mkToggle(L"显示封面", ID_CHK_SHOW_COVER));
     chkShowTitles_   = addTab2(mkToggle(L"显示标题", ID_CHK_SHOW_TITLES));
@@ -909,25 +939,32 @@ void AppWindow::populateSystemFonts() {
     const std::wstring featured[] = {
         L"Microsoft YaHei UI", L"Microsoft YaHei", L"Segoe UI", L"DengXian", L"SimHei", L"Arial"
     };
-    int defSel = 0;
-    int idx = 0;
-    for (const auto& f : featured) {
-        if (std::find(fonts.begin(), fonts.end(), f) != fonts.end()) {
-            SendMessageW(cmbFontFamily_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(f.c_str()));
-            if (f == cfg_.fontFamily) defSel = idx;
-            ++idx;
+    auto fillFontCombo = [&](HWND cmb, const std::wstring& selected) {
+        if (!cmb) return;
+        SendMessageW(cmb, CB_RESETCONTENT, 0, 0);
+        int defSel = 0;
+        int idx = 0;
+        for (const auto& f : featured) {
+            if (std::find(fonts.begin(), fonts.end(), f) != fonts.end()) {
+                SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(f.c_str()));
+                if (f == selected) defSel = idx;
+                ++idx;
+            }
         }
-    }
-    for (const auto& f : fonts) {
-        bool dup = false;
-        for (const auto& fe : featured) if (f == fe) { dup = true; break; }
-        if (!dup) {
-            SendMessageW(cmbFontFamily_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(f.c_str()));
-            if (f == cfg_.fontFamily) defSel = idx;
-            ++idx;
+        for (const auto& f : fonts) {
+            bool dup = false;
+            for (const auto& fe : featured) if (f == fe) { dup = true; break; }
+            if (!dup) {
+                SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(f.c_str()));
+                if (f == selected) defSel = idx;
+                ++idx;
+            }
         }
-    }
-    SendMessageW(cmbFontFamily_, CB_SETCURSEL, defSel, 0);
+        SendMessageW(cmb, CB_SETCURSEL, defSel, 0);
+    };
+
+    fillFontCombo(cmbFontFamily_, cfg_.fontFamily);
+    fillFontCombo(cmbLyricsFontFamily_, cfg_.lyricsFontFamily.empty() ? cfg_.fontFamily : cfg_.lyricsFontFamily);
 }
 
 HWND AppWindow::toggleHwndFromIndex(int toggleIdx) const {
@@ -952,6 +989,11 @@ bool AppWindow::isStyleSliderApplicable(int idx, VisualTemplateId tmpl) const {
         return false;
     }
     return manifestContains(getTemplateUiManifest(tmpl).styleSliders, static_cast<StyleSliderIdx>(idx));
+}
+
+bool AppWindow::isLyricsTransitionApplicable(VisualTemplateId tmpl) const {
+    if (cfg_.lyricsPos == LyricsPosition::Hidden) return false;
+    return getTemplateUiManifest(tmpl).supportsLyricsTransition;
 }
 
 bool AppWindow::isCheckboxApplicable(HWND chk, VisualTemplateId tmpl) const {
@@ -1151,17 +1193,22 @@ void AppWindow::applyControlVisibility(bool doHide, bool doShow) {
         setVis(paramSliders_[i].lblVal,  vis);
         setVis(paramSliders_[i].track,   vis);
     }
+    setVis(chkBeatBlur_,      activeTab_ == 1);
     setVis(btnApplyFft_,      activeTab_ == 1);
     setVis(btnResetDefaults_, activeTab_ == 1);
 
     bool t2 = (activeTab_ == 2);
-    setVis(lblFontFamily_,    t2);
-    setVis(cmbFontFamily_,    t2);
-    setVis(lblFontWeight_,    t2);
-    setVis(cmbFontWeight_,    t2);
-    setVis(lblTextColorMode_, t2);
-    setVis(cmbTextColorMode_, t2);
-    setVis(btnPickTextColor_, t2);
+    setVis(lblFontFamily_,        t2);
+    setVis(cmbFontFamily_,        t2);
+    setVis(lblFontWeight_,        t2);
+    setVis(cmbFontWeight_,        t2);
+    setVis(lblLyricsFontFamily_,  t2);
+    setVis(cmbLyricsFontFamily_,  t2);
+    setVis(lblLyricsFontWeight_,  t2);
+    setVis(cmbLyricsFontWeight_,  t2);
+    setVis(lblTextColorMode_,     t2);
+    setVis(cmbTextColorMode_,     t2);
+    setVis(btnPickTextColor_,     t2);
     setVis(lblPlayheadColorMode_, t2);
     setVis(cmbPlayheadColorMode_, t2);
     setVis(btnPickPlayheadColor_, t2);
@@ -1172,6 +1219,11 @@ void AppWindow::applyControlVisibility(bool doHide, bool doShow) {
         setVis(styleSliders_[i].lblVal,  vis);
         setVis(styleSliders_[i].track,   vis);
     }
+
+    bool showLyrTrans = t2 && isLyricsTransitionApplicable(tmpl);
+    setVis(chkLyricsTransition_,      showLyrTrans);
+    setVis(lblLyricsTransitionStyle_, showLyrTrans);
+    setVis(cmbLyricsTransitionStyle_, showLyrTrans);
 
     HWND chks[] = { chkShowCover_, chkShowTitles_, chkShowProgress_, chkShowTime_, chkShowRays_, chkBaseRing_, chkFilmNoise_ };
     for (HWND c : chks) {
@@ -1225,6 +1277,7 @@ void AppWindow::pushConfigToParamControls() {
     setSl(SL_BG_BLUR,     static_cast<int>(std::round(cfg_.bgBlurStrength * 100.0f)));
     setSl(SL_BG_DARKEN,   static_cast<int>(std::round(cfg_.bgDarken * 100.0f)));
     setSl(SL_BEAT_ZOOM,   static_cast<int>(std::round(cfg_.beatZoomStrength * 100.0f)));
+    setSl(SL_BEAT_BLUR,   static_cast<int>(std::round(cfg_.beatBlurStrength * 100.0f)));
 
     auto setSt = [&](int idx, int v) {
         v = std::clamp(v, kStyleSliderDefs[idx].minVal, kStyleSliderDefs[idx].maxVal);
@@ -1240,26 +1293,44 @@ void AppWindow::pushConfigToParamControls() {
     setSt(SS_PLAYHEAD_RING,  static_cast<int>(std::round(cfg_.playheadRingStrength * 100.0f)));
     setSt(SS_PLAYHEAD_TRAIL, static_cast<int>(std::round(cfg_.playheadTrailStrength * 100.0f)));
 
-    if (!cfg_.fontFamily.empty()) {
-        LRESULT fIdx = SendMessageW(cmbFontFamily_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
-                                    reinterpret_cast<LPARAM>(cfg_.fontFamily.c_str()));
+    auto selectFontInCombo = [](HWND cmb, const std::wstring& fam) {
+        if (!cmb || fam.empty()) return;
+        LRESULT fIdx = SendMessageW(cmb, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                    reinterpret_cast<LPARAM>(fam.c_str()));
         if (fIdx != CB_ERR) {
-            SendMessageW(cmbFontFamily_, CB_SETCURSEL, static_cast<WPARAM>(fIdx), 0);
+            SendMessageW(cmb, CB_SETCURSEL, static_cast<WPARAM>(fIdx), 0);
         }
-    }
+    };
+    selectFontInCombo(cmbFontFamily_, cfg_.fontFamily);
+    selectFontInCombo(cmbLyricsFontFamily_, cfg_.lyricsFontFamily.empty() ? cfg_.fontFamily : cfg_.lyricsFontFamily);
 
-    int wIdx = 1;
-    if (cfg_.fontWeight <= 300) wIdx = 0;
-    else if (cfg_.fontWeight >= 700) wIdx = 3;
-    else if (cfg_.fontWeight >= 600) wIdx = 2;
-    SendMessageW(cmbFontWeight_, CB_SETCURSEL, wIdx, 0);
+    auto weightToIdx = [](int weight) -> int {
+        if (weight <= 300) return 0;
+        if (weight >= 700) return 3;
+        if (weight >= 600) return 2;
+        return 1;
+    };
+    SendMessageW(cmbFontWeight_, CB_SETCURSEL, weightToIdx(cfg_.fontWeight), 0);
+    SendMessageW(cmbLyricsFontWeight_, CB_SETCURSEL, weightToIdx(cfg_.lyricsFontWeight), 0);
     SendMessageW(cmbTextColorMode_, CB_SETCURSEL, std::clamp(cfg_.textColorMode, 0, 2), 0);
     SendMessageW(cmbPlayheadColorMode_, CB_SETCURSEL, std::clamp(cfg_.playheadColorMode, 0, 2), 0);
+    SendMessageW(cmbLyricsTransitionStyle_, CB_SETCURSEL,
+                 std::clamp(static_cast<int>(cfg_.lyricsTransitionStyle), 0, 0), 0);
     updatingControls_ = false;
+
+    bool notExporting = !isExporting_.load();
+    EnableWindow(paramSliders_[SL_BEAT_BLUR].track, notExporting && cfg_.beatBlurEnabled);
+    EnableWindow(cmbLyricsTransitionStyle_, notExporting && cfg_.lyricsTransitionEnabled);
 
     updateParamValueLabels();
     InvalidateRect(btnPickTextColor_, nullptr, FALSE);
     InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
+    InvalidateRect(chkBeatBlur_, nullptr, FALSE);
+    InvalidateRect(paramSliders_[SL_BEAT_BLUR].lblVal, nullptr, FALSE);
+    InvalidateRect(paramSliders_[SL_BEAT_BLUR].track, nullptr, FALSE);
+    InvalidateRect(chkLyricsTransition_, nullptr, FALSE);
+    InvalidateRect(lblLyricsTransitionStyle_, nullptr, FALSE);
+    InvalidateRect(cmbLyricsTransitionStyle_, nullptr, FALSE);
     HWND chks[] = { chkShowCover_, chkShowTitles_, chkShowProgress_, chkShowTime_, chkShowRays_, chkBaseRing_, chkFilmNoise_ };
     for (HWND c : chks) InvalidateRect(c, nullptr, FALSE);
 }
@@ -1286,6 +1357,7 @@ void AppWindow::pullParamControlsToConfig() {
     cfg_.bgBlurStrength = getSl(SL_BG_BLUR) / 100.0f;
     cfg_.bgDarken = getSl(SL_BG_DARKEN) / 100.0f;
     cfg_.beatZoomStrength = getSl(SL_BEAT_ZOOM) / 100.0f;
+    cfg_.beatBlurStrength = getSl(SL_BEAT_BLUR) / 100.0f;
 
     cfg_.titleFontSize = static_cast<float>(getSt(SS_TITLE_SIZE));
     cfg_.artistFontSize = static_cast<float>(getSt(SS_ARTIST_SIZE));
@@ -1297,21 +1369,32 @@ void AppWindow::pullParamControlsToConfig() {
     cfg_.playheadRingStrength = getSt(SS_PLAYHEAD_RING) / 100.0f;
     cfg_.playheadTrailStrength = getSt(SS_PLAYHEAD_TRAIL) / 100.0f;
 
-    int fSel = static_cast<int>(SendMessageW(cmbFontFamily_, CB_GETCURSEL, 0, 0));
-    if (fSel >= 0) {
-        int flen = static_cast<int>(SendMessageW(cmbFontFamily_, CB_GETLBTEXTLEN, fSel, 0));
-        if (flen > 0) {
-            std::wstring fam(flen + 1, L'\0');
-            SendMessageW(cmbFontFamily_, CB_GETLBTEXT, fSel, reinterpret_cast<LPARAM>(fam.data()));
-            fam.resize(flen);
-            cfg_.fontFamily = std::move(fam);
+    auto readComboStr = [](HWND cmb, std::wstring& dst) {
+        if (!cmb) return;
+        int fSel = static_cast<int>(SendMessageW(cmb, CB_GETCURSEL, 0, 0));
+        if (fSel >= 0) {
+            int flen = static_cast<int>(SendMessageW(cmb, CB_GETLBTEXTLEN, fSel, 0));
+            if (flen > 0) {
+                std::wstring fam(flen + 1, L'\0');
+                SendMessageW(cmb, CB_GETLBTEXT, fSel, reinterpret_cast<LPARAM>(fam.data()));
+                fam.resize(flen);
+                dst = std::move(fam);
+            }
         }
-    }
-    int wIdx = static_cast<int>(SendMessageW(cmbFontWeight_, CB_GETCURSEL, 0, 0));
+    };
+    readComboStr(cmbFontFamily_, cfg_.fontFamily);
+    readComboStr(cmbLyricsFontFamily_, cfg_.lyricsFontFamily);
+
     static constexpr int kWeights[4] = {300, 400, 600, 700};
+    int wIdx = static_cast<int>(SendMessageW(cmbFontWeight_, CB_GETCURSEL, 0, 0));
     cfg_.fontWeight = kWeights[std::clamp(wIdx, 0, 3)];
+    int lwIdx = static_cast<int>(SendMessageW(cmbLyricsFontWeight_, CB_GETCURSEL, 0, 0));
+    cfg_.lyricsFontWeight = kWeights[std::clamp(lwIdx, 0, 3)];
+
     cfg_.textColorMode = std::clamp(static_cast<int>(SendMessageW(cmbTextColorMode_, CB_GETCURSEL, 0, 0)), 0, 2);
     cfg_.playheadColorMode = std::clamp(static_cast<int>(SendMessageW(cmbPlayheadColorMode_, CB_GETCURSEL, 0, 0)), 0, 2);
+    int trStyle = static_cast<int>(SendMessageW(cmbLyricsTransitionStyle_, CB_GETCURSEL, 0, 0));
+    cfg_.lyricsTransitionStyle = static_cast<LyricsTransitionStyle>(std::clamp(trStyle, 0, 0));
 
     updateParamValueLabels();
 }
@@ -1337,6 +1420,7 @@ void AppWindow::updateParamValueLabels() {
     setTxt(paramSliders_[SL_BG_BLUR].lblVal,     L"%.0f%%",  cfg_.bgBlurStrength * 100.0f);
     setTxt(paramSliders_[SL_BG_DARKEN].lblVal,   L"%.0f%%",  cfg_.bgDarken * 100.0f);
     setTxt(paramSliders_[SL_BEAT_ZOOM].lblVal,   L"%.0f%%",  cfg_.beatZoomStrength * 100.0f);
+    setTxt(paramSliders_[SL_BEAT_BLUR].lblVal,   L"%.0f%%",  cfg_.beatBlurStrength * 100.0f);
 
     setTxt(styleSliders_[SS_TITLE_SIZE].lblVal,  L"%.0fpx",  cfg_.titleFontSize);
     setTxt(styleSliders_[SS_ARTIST_SIZE].lblVal, L"%.0fpx",  cfg_.artistFontSize);
@@ -1387,7 +1471,7 @@ void AppWindow::paintBackgroundAndCards(HDC hdc, int W, int H) {
 void AppWindow::layoutControls(int W, int H) {
     if (W < 640 || H < 520) return;
 
-    HDWP hdwp = BeginDeferWindowPos(128);
+    HDWP hdwp = BeginDeferWindowPos(160);
     auto place = [&](HWND h, int x, int y, int w, int hgt, UINT extraFlags = SWP_NOCOPYBITS) {
         if (!h) return;
         UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | extraFlags;
@@ -1568,7 +1652,7 @@ void AppWindow::layoutControls(int W, int H) {
     place(btnClearLyrics_,  rightX + 116, ry, 88,  28);
 
     // --- Tab 1 Layout (Driven directly by per-template parameter manifest!) ---
-    int py = tabY + 48;
+    int py = tabY + 44;
     int sColW = (rightW - 18) / 2;
     int visSl = 0;
     for (SliderIdx sIdx : manifest.fxSliders) {
@@ -1576,7 +1660,7 @@ void AppWindow::layoutControls(int W, int H) {
         int col = visSl % 2;
         int row = visSl / 2;
         int cx = rightX + col * (sColW + 18);
-        int cy = py + row * 58;
+        int cy = py + row * 54;
         place(paramSliders_[i].lblName, cx,              cy,      sColW - 64, 18);
         place(paramSliders_[i].lblVal,  cx + sColW - 64, cy,      64,         18);
         place(paramSliders_[i].track,   cx,              cy + 20, sColW,      24);
@@ -1584,13 +1668,16 @@ void AppWindow::layoutControls(int W, int H) {
     }
 
     int slRows = (visSl + 1) / 2;
-    int btnY = py + slRows * 58 + 14;
+    int beatBlurToggleY = py + slRows * 54 + 6;
+    place(chkBeatBlur_, rightX, beatBlurToggleY, rightW, 26);
+
+    int btnY = beatBlurToggleY + 36;
     int bHalf = (rightW - 10) / 2;
     place(btnApplyFft_,      rightX,            btnY, bHalf,          34);
     place(btnResetDefaults_, rightX + bHalf + 10,btnY, rightW - bHalf - 10, 34);
 
-    // --- Tab 2 Layout (Typography + manifest-driven style sliders & toggles!) ---
-    int sy = tabY + 46;
+    // --- Tab 2 Layout (Separate Title/Artist & Lyrics Typography + manifest-driven style sliders & toggles!) ---
+    int sy = tabY + 42;
     int fontW = static_cast<int>((rightW - 14) * 0.62);
     int weightW = rightW - 14 - fontW;
     place(lblFontFamily_, rightX,             sy, fontW,   18);
@@ -1598,7 +1685,14 @@ void AppWindow::layoutControls(int W, int H) {
     sy += 20;
     place(cmbFontFamily_, rightX,             sy, fontW,   340);
     place(cmbFontWeight_, rightX + fontW + 14,sy, weightW, 200);
-    sy += 38;
+    sy += 34;
+
+    place(lblLyricsFontFamily_, rightX,             sy, fontW,   18);
+    place(lblLyricsFontWeight_, rightX + fontW + 14,sy, weightW, 18);
+    sy += 20;
+    place(cmbLyricsFontFamily_, rightX,             sy, fontW,   340);
+    place(cmbLyricsFontWeight_, rightX + fontW + 14,sy, weightW, 200);
+    sy += 34;
 
     int halfSW = (rightW - 14) / 2;
     int rightHalfW = rightW - halfSW - 14;
@@ -1609,7 +1703,7 @@ void AppWindow::layoutControls(int W, int H) {
     place(btnPickTextColor_,     rightX + halfSW - 44,          sy, 44,              26);
     place(cmbPlayheadColorMode_, rightX + halfSW + 14,          sy, rightHalfW - 48, 200);
     place(btnPickPlayheadColor_, rightX + rightW - 44,          sy, 44,              26);
-    sy += 42;
+    sy += 36;
 
     int visSt = 0;
     for (StyleSliderIdx sIdx : manifest.styleSliders) {
@@ -1618,7 +1712,7 @@ void AppWindow::layoutControls(int W, int H) {
         int col = visSt % 2;
         int row = visSt / 2;
         int cx = rightX + col * (sColW + 18);
-        int cy = sy + row * 52;
+        int cy = sy + row * 50;
         place(styleSliders_[i].lblName, cx,              cy,      sColW - 64, 18);
         place(styleSliders_[i].lblVal,  cx + sColW - 64, cy,      64,         18);
         place(styleSliders_[i].track,   cx,              cy + 20, sColW,      24);
@@ -1626,7 +1720,15 @@ void AppWindow::layoutControls(int W, int H) {
     }
 
     int stRows = (visSt + 1) / 2;
-    int chkY = sy + stRows * 52 + 14;
+    int chkY = sy + stRows * 50 + 8;
+
+    if (isLyricsTransitionApplicable(tmpl)) {
+        place(chkLyricsTransition_,      rightX,                    chkY,     halfSW,          26);
+        place(lblLyricsTransitionStyle_, rightX + halfSW + 14,      chkY + 4, 56,              18);
+        place(cmbLyricsTransitionStyle_, rightX + halfSW + 14 + 58, chkY,     rightHalfW - 58, 160);
+        chkY += 34;
+    }
+
     int chkW = (rightW - 16) / 3;
     int visChk = 0;
     for (ToggleIdx tIdx : manifest.smallToggles) {
@@ -1634,11 +1736,11 @@ void AppWindow::layoutControls(int W, int H) {
         if (!c) continue;
         int col = visChk % 3;
         int row = visChk / 3;
-        place(c, rightX + col * (chkW + 8), chkY + row * 32, chkW, 26);
+        place(c, rightX + col * (chkW + 8), chkY + row * 30, chkW, 26);
         ++visChk;
     }
     int chkRows = (visChk + 2) / 3;
-    place(chkFilmNoise_, rightX, chkY + chkRows * 32 + 4, rightW, 26);
+    place(chkFilmNoise_, rightX, chkY + chkRows * 30 + 4, rightW, 26);
 
     if (hdwp) {
         EndDeferWindowPos(hdwp);
@@ -1819,6 +1921,22 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     case ID_CHK_SHOW_RAYS:     cfg_.showRadialRays = !cfg_.showRadialRays; InvalidateRect(chkShowRays_, nullptr, FALSE); autoSaveSettings(); break;
                     case ID_CHK_BASE_RING:     cfg_.showBaseRingThroughSpikes = !cfg_.showBaseRingThroughSpikes; InvalidateRect(chkBaseRing_, nullptr, FALSE); autoSaveSettings(); break;
                     case ID_CHK_FILM_NOISE:    cfg_.enableFilmNoise = !cfg_.enableFilmNoise; InvalidateRect(chkFilmNoise_, nullptr, FALSE); autoSaveSettings(); break;
+                    case ID_CHK_BEAT_BLUR:
+                        cfg_.beatBlurEnabled = !cfg_.beatBlurEnabled;
+                        EnableWindow(paramSliders_[SL_BEAT_BLUR].track, !isExporting_.load() && cfg_.beatBlurEnabled);
+                        InvalidateRect(chkBeatBlur_, nullptr, FALSE);
+                        InvalidateRect(paramSliders_[SL_BEAT_BLUR].track, nullptr, FALSE);
+                        InvalidateRect(paramSliders_[SL_BEAT_BLUR].lblVal, nullptr, FALSE);
+                        autoSaveSettings();
+                        break;
+                    case ID_CHK_LYRICS_TRANSITION:
+                        cfg_.lyricsTransitionEnabled = !cfg_.lyricsTransitionEnabled;
+                        EnableWindow(cmbLyricsTransitionStyle_, !isExporting_.load() && cfg_.lyricsTransitionEnabled);
+                        InvalidateRect(chkLyricsTransition_, nullptr, FALSE);
+                        InvalidateRect(cmbLyricsTransitionStyle_, nullptr, FALSE);
+                        InvalidateRect(lblLyricsTransitionStyle_, nullptr, FALSE);
+                        autoSaveSettings();
+                        break;
                 }
             } else if ((code == EN_SETFOCUS || code == EN_KILLFOCUS) && !updatingControls_) {
                 InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1870,7 +1988,8 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             }
             for (int i = 0; i < kNumSliders; ++i) {
                 if (ctl == paramSliders_[i].lblVal) {
-                    SetTextColor(hdc, ui::kColAccentHi);
+                    bool muted = (i == SL_BEAT_BLUR && !cfg_.beatBlurEnabled);
+                    SetTextColor(hdc, muted ? ui::kColMuted : ui::kColAccentHi);
                     SetBkColor(hdc, ui::kColCard);
                     return reinterpret_cast<LRESULT>(brCard_);
                 }
@@ -1881,6 +2000,11 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     SetBkColor(hdc, ui::kColCard);
                     return reinterpret_cast<LRESULT>(brCard_);
                 }
+            }
+            if (ctl == lblLyricsTransitionStyle_ && !cfg_.lyricsTransitionEnabled) {
+                SetTextColor(hdc, ui::kColMuted);
+                SetBkColor(hdc, ui::kColCard);
+                return reinterpret_cast<LRESULT>(brCard_);
             }
             SetTextColor(hdc, ui::kColSubText);
             SetBkColor(hdc, ui::kColCard);
@@ -1967,6 +2091,8 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 case ID_CHK_SHOW_RAYS:     ui::drawModernToggle(dis, cfg_.showRadialRays, fontSmall_); return TRUE;
                 case ID_CHK_BASE_RING:     ui::drawModernToggle(dis, cfg_.showBaseRingThroughSpikes, fontSmall_); return TRUE;
                 case ID_CHK_FILM_NOISE:    ui::drawModernToggle(dis, cfg_.enableFilmNoise, fontSmall_); return TRUE;
+                case ID_CHK_BEAT_BLUR:         ui::drawModernToggle(dis, cfg_.beatBlurEnabled, fontSmall_); return TRUE;
+                case ID_CHK_LYRICS_TRANSITION: ui::drawModernToggle(dis, cfg_.lyricsTransitionEnabled, fontSmall_); return TRUE;
                 default:
                     if (dis->CtlType == ODT_BUTTON) {
                         ui::drawModernButton(dis, ui::ButtonVariant::Secondary, false);
@@ -2539,11 +2665,21 @@ void AppWindow::setControlsEnabledForExport(bool exporting) {
     en(cmbTemplate_); en(cmbContainer_); en(cmbPreset_); en(btnPickColor_);
     en(cmbLyricsPos_); en(cmbRes_); en(cmbFps_); en(cmbEncoder_); en(cmbBitrate_);
     en(edtOutput_); en(btnBrowseOutput_);
-    en(btnApplyFft_); en(btnResetDefaults_);
-    for (int i = 0; i < kNumSliders; ++i) en(paramSliders_[i].track);
-    en(cmbFontFamily_); en(cmbFontWeight_); en(cmbTextColorMode_); en(btnPickTextColor_);
+    en(btnApplyFft_); en(btnResetDefaults_); en(chkBeatBlur_);
+    for (int i = 0; i < kNumSliders; ++i) {
+        if (i == SL_BEAT_BLUR) {
+            if (paramSliders_[i].track) EnableWindow(paramSliders_[i].track, !exporting && cfg_.beatBlurEnabled);
+        } else {
+            en(paramSliders_[i].track);
+        }
+    }
+    en(cmbFontFamily_); en(cmbFontWeight_);
+    en(cmbLyricsFontFamily_); en(cmbLyricsFontWeight_);
+    en(cmbTextColorMode_); en(btnPickTextColor_);
     en(cmbPlayheadColorMode_); en(btnPickPlayheadColor_);
     for (int i = 0; i < kNumStyleSliders; ++i) en(styleSliders_[i].track);
+    en(chkLyricsTransition_);
+    if (cmbLyricsTransitionStyle_) EnableWindow(cmbLyricsTransitionStyle_, !exporting && cfg_.lyricsTransitionEnabled);
     en(chkShowCover_); en(chkShowTitles_); en(chkShowProgress_);
     en(chkShowTime_); en(chkShowRays_); en(chkBaseRing_); en(chkFilmNoise_);
 
@@ -2693,7 +2829,7 @@ void AppWindow::renderPreviewFrame() {
     }
 
     if (cfg_.lyricsPos != LyricsPosition::Hidden && !lyrics_.empty()) {
-        fp.lyric = lyrics_.evaluate(previewTimeSec_);
+        fp.lyric = lyrics_.evaluate(previewTimeSec_, cfg_.lyricsTransitionEnabled, cfg_.lyricsTransitionStyle);
         fp.scrollLyrics = lyrics_.evaluateScroll(previewTimeSec_);
     }
 

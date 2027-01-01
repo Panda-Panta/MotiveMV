@@ -135,6 +135,8 @@ private:
     // Cached typography signature so font/size changes rebuild DirectWrite formats instantly (0 cost when unchanged!)
     std::wstring cachedFontFamily_;
     int cachedFontWeight_ = 0;
+    std::wstring cachedLyricsFontFamily_;
+    int cachedLyricsFontWeight_ = 0;
     float cachedTitlePx_ = 0.0f;
     float cachedArtistPx_ = 0.0f;
     float cachedLyricsPx_ = 0.0f;
@@ -219,6 +221,8 @@ private:
 
     RT bgBlurA_;      // Half-res background blur ping-pong
     RT bgBlurB_;      // Final precomputed blurred background
+    RT bgBlurDeepA_;  // Quarter-res deep beat-reactive background blur ping-pong
+    RT bgBlurDeepB_;  // Final precomputed deep beat-reactive blurred background
     RT bgScene_;      // Full-res HDR background
     RT visScene_;     // Full-res HDR circular spikes + 3D triangles + dust
     RT tightGlowA_;   // Half-res AE Visual [6]/[9] 12px Fast Blur duplicate ping-pong

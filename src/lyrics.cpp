@@ -162,7 +162,10 @@ void LyricsTimeline::parse(const std::wstring& rawText, double totalDurationSec)
     }
 }
 
-ActiveLyricState LyricsTimeline::evaluate(double timeSec) const {
+ActiveLyricState LyricsTimeline::evaluate(
+    double timeSec,
+    bool transitionEnabled,
+    LyricsTransitionStyle style) const {
     ActiveLyricState state;
     if (lines_.empty()) return state;
 
@@ -171,21 +174,12 @@ ActiveLyricState LyricsTimeline::evaluate(double timeSec) const {
         [](double t, const LyricLine& l) { return t < l.startTime; });
 
     if (it == lines_.begin()) {
-        // Before first lyric: subtle preview if within 0.35s
-        const auto& first = lines_.front();
-        if (first.startTime - timeSec < 0.35 && first.startTime - timeSec >= 0.0) {
-            float p = static_cast<float>(1.0 - (first.startTime - timeSec) / 0.35);
-            state.primary = first.primary;
-            state.secondary = first.secondary;
-            state.opacity = p * p * 0.65f;
-            state.slideOffset = (1.0f - p) * 0.45f;
-        }
         return state;
     }
 
     size_t idx = static_cast<size_t>((it - lines_.begin()) - 1);
     const auto& cur = lines_[idx];
-    if (timeSec > cur.endTime + 0.1) {
+    if (timeSec >= cur.endTime) {
         return state;
     }
 
@@ -193,6 +187,13 @@ ActiveLyricState LyricsTimeline::evaluate(double timeSec) const {
     state.secondary = cur.secondary;
     if (idx + 1 < lines_.size()) {
         state.nextLine = lines_[idx + 1].primary;
+    }
+
+    if (!transitionEnabled) {
+        // Hard cut: instant full opacity with zero offset
+        state.opacity = 1.0f;
+        state.slideOffset = 0.0f;
+        return state;
     }
 
     double sinceStart = timeSec - cur.startTime;
@@ -203,16 +204,19 @@ ActiveLyricState LyricsTimeline::evaluate(double timeSec) const {
 
     float alpha = 1.0f;
     float slide = 0.0f;
-    if (sinceStart < fadeIn) {
-        float t = static_cast<float>(sinceStart / fadeIn);
-        // Smoothstep ease-out
-        float ease = 1.0f - (1.0f - t) * (1.0f - t);
-        alpha = ease;
-        slide = (1.0f - ease) * 0.35f;
-    } else if (untilEnd < fadeOut) {
-        float t = static_cast<float>(std::max(0.0, untilEnd) / fadeOut);
-        alpha = t * t;
-        slide = -(1.0f - t) * 0.20f;
+    switch (style) {
+        case LyricsTransitionStyle::Fade:
+        default: {
+            if (sinceStart < fadeIn) {
+                float t = static_cast<float>(std::clamp(sinceStart / fadeIn, 0.0, 1.0));
+                alpha = t * t * (3.0f - 2.0f * t); // smoothstep fade-in
+            } else if (untilEnd < fadeOut) {
+                float t = static_cast<float>(std::clamp(untilEnd / fadeOut, 0.0, 1.0));
+                alpha = t * t * (3.0f - 2.0f * t); // smoothstep fade-out
+            }
+            slide = 0.0f;
+            break;
+        }
     }
 
     state.opacity = std::clamp(alpha, 0.0f, 1.0f);
