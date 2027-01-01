@@ -143,6 +143,116 @@ constexpr SliderMeta kStyleSliderDefs[7] = {
     {L"文字发光强度",       0, 200}
 };
 
+enum ToggleIdx : int {
+    TG_SHOW_COVER = 0,
+    TG_SHOW_TITLES,
+    TG_SHOW_PROGRESS,
+    TG_SHOW_TIME,
+    TG_SHOW_RAYS,
+    TG_BASE_RING,
+    TG_FILM_NOISE
+};
+
+// Declarative per-template UI parameter manifest: single source of truth for
+// each template's Tab 0 metadata fields, Tab 1 FX sliders, and Tab 2 style sliders/toggles.
+struct TemplateUiManifest {
+    VisualTemplateId id;
+    bool showAlbumField;
+    bool splitScrollLyrics;
+    std::initializer_list<SliderIdx> fxSliders;
+    std::initializer_list<StyleSliderIdx> styleSliders;
+    std::initializer_list<ToggleIdx> smallToggles;
+};
+
+constexpr TemplateUiManifest kTemplateUiManifests[4] = {
+    {
+        VisualTemplateId::CircularSpikes,
+        /*showAlbumField=*/false,
+        /*splitScrollLyrics=*/false,
+        {
+            SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
+            SL_RADIUS, SL_START_ANGLE, SL_ROT_SPEED,
+            SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+        },
+        {
+            SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
+            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW
+        },
+        {
+            TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
+            TG_SHOW_TIME, TG_SHOW_RAYS, TG_BASE_RING
+        }
+    },
+    {
+        VisualTemplateId::CoverLyricsBars,
+        /*showAlbumField=*/true,
+        /*splitScrollLyrics=*/true,
+        {
+            SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
+            SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+        },
+        {
+            SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
+            SS_BAR_THICK, SS_TITLES_GLOW
+        },
+        {
+            TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS, TG_SHOW_TIME
+        }
+    },
+    {
+        VisualTemplateId::CircularPureBars,
+        /*showAlbumField=*/true,
+        /*splitScrollLyrics=*/true,
+        {
+            SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
+            SL_RADIUS, SL_START_ANGLE, SL_ROT_SPEED,
+            SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+        },
+        {
+            SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
+            SS_BAR_THICK, SS_TITLES_GLOW
+        },
+        {
+            TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
+            TG_SHOW_TIME, TG_SHOW_RAYS
+        }
+    },
+    {
+        VisualTemplateId::LinearSpikes,
+        /*showAlbumField=*/false,
+        /*splitScrollLyrics=*/false,
+        {
+            SL_BAR_COUNT, SL_GAIN, SL_START_FREQ, SL_END_FREQ, SL_SMOOTHING,
+            SL_PARTICLES, SL_BLOOM, SL_CHROMATIC, SL_FLARE,
+            SL_BG_BLUR, SL_BG_DARKEN, SL_BEAT_ZOOM
+        },
+        {
+            SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
+            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW
+        },
+        {
+            TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
+            TG_SHOW_TIME, TG_SHOW_RAYS
+        }
+    }
+};
+
+const TemplateUiManifest& getTemplateUiManifest(VisualTemplateId tmpl) {
+    int idx = std::clamp(static_cast<int>(tmpl), 0, 3);
+    return kTemplateUiManifests[idx];
+}
+
+template <typename T>
+bool manifestContains(std::initializer_list<T> list, T value) {
+    for (T item : list) {
+        if (item == value) return true;
+    }
+    return false;
+}
+
 COLORREF float3ToColorRef(const Float3& c) {
     return RGB(
         static_cast<int>(std::clamp(c.r, 0.0f, 1.0f) * 255.0f),
@@ -807,36 +917,40 @@ void AppWindow::populateSystemFonts() {
     SendMessageW(cmbFontFamily_, CB_SETCURSEL, defSel, 0);
 }
 
-bool AppWindow::isSliderApplicable(int idx, VisualTemplateId tmpl) const {
-    if (idx == SL_RADIUS || idx == SL_START_ANGLE || idx == SL_ROT_SPEED) {
-        return (tmpl == VisualTemplateId::CircularSpikes || tmpl == VisualTemplateId::CircularPureBars);
+HWND AppWindow::toggleHwndFromIndex(int toggleIdx) const {
+    switch (toggleIdx) {
+        case TG_SHOW_COVER:    return chkShowCover_;
+        case TG_SHOW_TITLES:   return chkShowTitles_;
+        case TG_SHOW_PROGRESS: return chkShowProgress_;
+        case TG_SHOW_TIME:     return chkShowTime_;
+        case TG_SHOW_RAYS:     return chkShowRays_;
+        case TG_BASE_RING:     return chkBaseRing_;
+        case TG_FILM_NOISE:    return chkFilmNoise_;
+        default:               return nullptr;
     }
-    return true;
+}
+
+bool AppWindow::isSliderApplicable(int idx, VisualTemplateId tmpl) const {
+    return manifestContains(getTemplateUiManifest(tmpl).fxSliders, static_cast<SliderIdx>(idx));
 }
 
 bool AppWindow::isStyleSliderApplicable(int idx, VisualTemplateId tmpl) const {
-    if (idx == SS_COVER_SIZE) {
-        return (tmpl == VisualTemplateId::CircularSpikes || tmpl == VisualTemplateId::LinearSpikes);
+    if (idx == SS_LYRICS_SIZE && cfg_.lyricsPos == LyricsPosition::Hidden) {
+        return false;
     }
-    if (idx == SS_LYRICS_SIZE) {
-        return (cfg_.lyricsPos != LyricsPosition::Hidden);
-    }
-    return true;
+    return manifestContains(getTemplateUiManifest(tmpl).styleSliders, static_cast<StyleSliderIdx>(idx));
 }
 
 bool AppWindow::isCheckboxApplicable(HWND chk, VisualTemplateId tmpl) const {
-    if (chk == chkBaseRing_) {
-        return (tmpl == VisualTemplateId::CircularSpikes);
+    if (chk == chkFilmNoise_) return true;
+    for (ToggleIdx t : getTemplateUiManifest(tmpl).smallToggles) {
+        if (toggleHwndFromIndex(t) == chk) return true;
     }
-    if (chk == chkShowRays_) {
-        return (tmpl != VisualTemplateId::CoverLyricsBars);
-    }
-    return true;
+    return false;
 }
 
 void AppWindow::rebuildLyricsPosCombo(VisualTemplateId tmpl, LyricsPosition desiredPos) {
-    bool isSplitOrDisc = (tmpl == VisualTemplateId::CoverLyricsBars ||
-                          tmpl == VisualTemplateId::CircularPureBars);
+    bool isSplitOrDisc = getTemplateUiManifest(tmpl).splitScrollLyrics;
     updatingControls_ = true;
     SendMessageW(cmbLyricsPos_, CB_RESETCONTENT, 0, 0);
     if (isSplitOrDisc) {
@@ -1003,64 +1117,75 @@ void AppWindow::pushBasicSettingsToUi() {
     InvalidateRect(btnMute_, nullptr, FALSE);
 }
 
-void AppWindow::refreshControlVisibility() {
+void AppWindow::applyControlVisibility(bool doHide, bool doShow) {
     VisualTemplateId tmpl = cfg_.templateId;
-    bool showAlbum = (tmpl == VisualTemplateId::CoverLyricsBars || tmpl == VisualTemplateId::CircularPureBars);
+    const TemplateUiManifest& manifest = getTemplateUiManifest(tmpl);
+    auto setVis = [&](HWND h, bool vis) {
+        if (!h) return;
+        if (vis && doShow) ShowWindow(h, SW_SHOW);
+        else if (!vis && doHide) ShowWindow(h, SW_HIDE);
+    };
 
     for (HWND h : tab0Controls_) {
         bool vis = (activeTab_ == 0);
-        if (vis && (h == lblAlbum_ || h == edtAlbum_)) vis = showAlbum;
-        ShowWindow(h, vis ? SW_SHOW : SW_HIDE);
+        if (vis && (h == lblAlbum_ || h == edtAlbum_)) vis = manifest.showAlbumField;
+        setVis(h, vis);
     }
 
     for (int i = 0; i < kNumSliders; ++i) {
         bool vis = (activeTab_ == 1) && isSliderApplicable(i, tmpl);
-        ShowWindow(paramSliders_[i].lblName, vis ? SW_SHOW : SW_HIDE);
-        ShowWindow(paramSliders_[i].lblVal,  vis ? SW_SHOW : SW_HIDE);
-        ShowWindow(paramSliders_[i].track,   vis ? SW_SHOW : SW_HIDE);
+        setVis(paramSliders_[i].lblName, vis);
+        setVis(paramSliders_[i].lblVal,  vis);
+        setVis(paramSliders_[i].track,   vis);
     }
-    ShowWindow(btnApplyFft_,      activeTab_ == 1 ? SW_SHOW : SW_HIDE);
-    ShowWindow(btnResetDefaults_, activeTab_ == 1 ? SW_SHOW : SW_HIDE);
+    setVis(btnApplyFft_,      activeTab_ == 1);
+    setVis(btnResetDefaults_, activeTab_ == 1);
 
     bool t2 = (activeTab_ == 2);
-    ShowWindow(lblFontFamily_,    t2 ? SW_SHOW : SW_HIDE);
-    ShowWindow(cmbFontFamily_,    t2 ? SW_SHOW : SW_HIDE);
-    ShowWindow(lblFontWeight_,    t2 ? SW_SHOW : SW_HIDE);
-    ShowWindow(cmbFontWeight_,    t2 ? SW_SHOW : SW_HIDE);
-    ShowWindow(lblTextColorMode_, t2 ? SW_SHOW : SW_HIDE);
-    ShowWindow(cmbTextColorMode_, t2 ? SW_SHOW : SW_HIDE);
-    ShowWindow(btnPickTextColor_, t2 ? SW_SHOW : SW_HIDE);
+    setVis(lblFontFamily_,    t2);
+    setVis(cmbFontFamily_,    t2);
+    setVis(lblFontWeight_,    t2);
+    setVis(cmbFontWeight_,    t2);
+    setVis(lblTextColorMode_, t2);
+    setVis(cmbTextColorMode_, t2);
+    setVis(btnPickTextColor_, t2);
 
     for (int i = 0; i < kNumStyleSliders; ++i) {
         bool vis = t2 && isStyleSliderApplicable(i, tmpl);
-        ShowWindow(styleSliders_[i].lblName, vis ? SW_SHOW : SW_HIDE);
-        ShowWindow(styleSliders_[i].lblVal,  vis ? SW_SHOW : SW_HIDE);
-        ShowWindow(styleSliders_[i].track,   vis ? SW_SHOW : SW_HIDE);
+        setVis(styleSliders_[i].lblName, vis);
+        setVis(styleSliders_[i].lblVal,  vis);
+        setVis(styleSliders_[i].track,   vis);
     }
 
     HWND chks[] = { chkShowCover_, chkShowTitles_, chkShowProgress_, chkShowTime_, chkShowRays_, chkBaseRing_, chkFilmNoise_ };
     for (HWND c : chks) {
         bool vis = t2 && isCheckboxApplicable(c, tmpl);
-        ShowWindow(c, vis ? SW_SHOW : SW_HIDE);
+        setVis(c, vis);
     }
+}
+
+void AppWindow::refreshControlVisibility() {
+    applyControlVisibility(/*doHide=*/true, /*doShow=*/true);
 }
 
 void AppWindow::relayoutCurrentClient() {
     if (!hwnd_) return;
     RECT rc{};
     GetClientRect(hwnd_, &rc);
+    // Hide outgoing controls first, move atomically with SWP_NOCOPYBITS, then show incoming controls
+    // and synchronously repaint both control cards so Windows never BitBlts stale sibling pixels.
+    applyControlVisibility(/*doHide=*/true, /*doShow=*/false);
     layoutControls(rc.right - rc.left, rc.bottom - rc.top);
-    refreshControlVisibility();
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    applyControlVisibility(/*doHide=*/false, /*doShow=*/true);
+    RedrawWindow(hwnd_, &rcCardRight_,  nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    RedrawWindow(hwnd_, &rcCardExport_, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void AppWindow::switchRightTab(int tabIdx) {
     activeTab_ = std::clamp(tabIdx, 0, 2);
-    refreshControlVisibility();
-    InvalidateRect(btnTabMedia_,  nullptr, FALSE);
-    InvalidateRect(btnTabParams_, nullptr, FALSE);
-    InvalidateRect(btnTabStyle_,  nullptr, FALSE);
-    InvalidateRect(hwnd_, &rcCardRight_, FALSE);
+    applyControlVisibility(/*doHide=*/true, /*doShow=*/false);
+    applyControlVisibility(/*doHide=*/false, /*doShow=*/true);
+    RedrawWindow(hwnd_, &rcCardRight_, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void AppWindow::pushConfigToParamControls() {
@@ -1237,6 +1362,18 @@ void AppWindow::paintBackgroundAndCards(HDC hdc, int W, int H) {
 void AppWindow::layoutControls(int W, int H) {
     if (W < 640 || H < 520) return;
 
+    HDWP hdwp = BeginDeferWindowPos(128);
+    auto place = [&](HWND h, int x, int y, int w, int hgt, UINT extraFlags = SWP_NOCOPYBITS) {
+        if (!h) return;
+        UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | extraFlags;
+        if (hdwp) {
+            hdwp = DeferWindowPos(hdwp, h, nullptr, x, y, w, hgt, flags);
+        }
+        if (!hdwp) {
+            SetWindowPos(h, nullptr, x, y, w, hgt, flags);
+        }
+    };
+
     const int outer = 14;
     const int cardGap = 14;
     const int cp = 14; // inner card padding
@@ -1261,7 +1398,7 @@ void AppWindow::layoutControls(int W, int H) {
     }
     int prevX = leftX + (leftW - prevW) / 2;
     int prevY = outer + cp;
-    MoveWindow(hwndPreview_, prevX, prevY, prevW, prevH, TRUE);
+    place(hwndPreview_, prevX, prevY, prevW, prevH, 0);
 
     int trY = prevY + prevH + 10;
     const int playW = 36;
@@ -1272,12 +1409,12 @@ void AppWindow::layoutControls(int W, int H) {
     int scrubW = std::max(100, leftW - playW - timeW - muteW - volSlW - volLblW - 30);
 
     int tx = leftX;
-    MoveWindow(btnPlayPause_,   tx, trY,     playW,   28, TRUE); tx += playW + 8;
-    MoveWindow(sliderTime_,     tx, trY + 2, scrubW,  24, TRUE); tx += scrubW + 6;
-    MoveWindow(lblPreviewTime_, tx, trY + 6, timeW,   18, TRUE); tx += timeW + 8;
-    MoveWindow(btnMute_,        tx, trY,     muteW,   28, TRUE); tx += muteW + 4;
-    MoveWindow(sliderVolume_,   tx, trY + 2, volSlW,  24, TRUE); tx += volSlW + 4;
-    MoveWindow(lblVolumeVal_,   tx, trY + 6, volLblW, 18, TRUE);
+    place(btnPlayPause_,   tx, trY,     playW,   28); tx += playW + 8;
+    place(sliderTime_,     tx, trY + 2, scrubW,  24); tx += scrubW + 6;
+    place(lblPreviewTime_, tx, trY + 6, timeW,   18); tx += timeW + 8;
+    place(btnMute_,        tx, trY,     muteW,   28); tx += muteW + 4;
+    place(sliderVolume_,   tx, trY + 2, volSlW,  24); tx += volSlW + 4;
+    place(lblVolumeVal_,   tx, trY + 6, volLblW, 18);
 
     rcCardPreview_ = { outer, outer, outer + leftCardW, trY + 28 + cp };
 
@@ -1288,188 +1425,193 @@ void AppWindow::layoutControls(int W, int H) {
     int y = expTop + cp;
     int tmplW = static_cast<int>((leftW - 10) * 0.62);
     int contW = leftW - 10 - tmplW;
-    MoveWindow(lblTemplate_,  leftX,             y, tmplW, 18, TRUE);
-    MoveWindow(lblContainer_, leftX + tmplW + 10,y, contW, 18, TRUE);
+    place(lblTemplate_,  leftX,             y, tmplW, 18);
+    place(lblContainer_, leftX + tmplW + 10,y, contW, 18);
     y += 20;
-    MoveWindow(cmbTemplate_,  leftX,             y, tmplW, 240, TRUE);
-    MoveWindow(cmbContainer_, leftX + tmplW + 10,y, contW, 240, TRUE);
+    place(cmbTemplate_,  leftX,             y, tmplW, 240);
+    place(cmbContainer_, leftX + tmplW + 10,y, contW, 240);
     y += 36;
 
     int col3W = (leftW - 20) / 3;
-    MoveWindow(lblPreset_,    leftX,                   y, col3W, 18, TRUE);
-    MoveWindow(lblLyricsPos_, leftX + col3W + 10,      y, col3W, 18, TRUE);
-    MoveWindow(lblRes_,       leftX + (col3W + 10) * 2,y, col3W, 18, TRUE);
+    place(lblPreset_,    leftX,                   y, col3W, 18);
+    place(lblLyricsPos_, leftX + col3W + 10,      y, col3W, 18);
+    place(lblRes_,       leftX + (col3W + 10) * 2,y, col3W, 18);
     y += 20;
-    MoveWindow(cmbPreset_,    leftX,                   y, col3W - 44, 240, TRUE);
-    MoveWindow(btnPickColor_, leftX + col3W - 40,      y, 40, 26, TRUE);
-    MoveWindow(cmbLyricsPos_, leftX + col3W + 10,      y, col3W, 240, TRUE);
-    MoveWindow(cmbRes_,       leftX + (col3W + 10) * 2,y, col3W, 240, TRUE);
+    place(cmbPreset_,    leftX,                   y, col3W - 44, 240);
+    place(btnPickColor_, leftX + col3W - 40,      y, 40, 26);
+    place(cmbLyricsPos_, leftX + col3W + 10,      y, col3W, 240);
+    place(cmbRes_,       leftX + (col3W + 10) * 2,y, col3W, 240);
     y += 36;
 
-    MoveWindow(lblFps_,     leftX,                   y, col3W, 18, TRUE);
-    MoveWindow(lblEncoder_, leftX + col3W + 10,      y, col3W, 18, TRUE);
-    MoveWindow(lblBitrate_, leftX + (col3W + 10) * 2,y, col3W, 18, TRUE);
+    place(lblFps_,     leftX,                   y, col3W, 18);
+    place(lblEncoder_, leftX + col3W + 10,      y, col3W, 18);
+    place(lblBitrate_, leftX + (col3W + 10) * 2,y, col3W, 18);
     y += 20;
-    MoveWindow(cmbFps_,     leftX,                   y, col3W, 200, TRUE);
-    MoveWindow(cmbEncoder_, leftX + col3W + 10,      y, col3W, 220, TRUE);
-    MoveWindow(cmbBitrate_, leftX + (col3W + 10) * 2,y, col3W, 220, TRUE);
+    place(cmbFps_,     leftX,                   y, col3W, 200);
+    place(cmbEncoder_, leftX + col3W + 10,      y, col3W, 220);
+    place(cmbBitrate_, leftX + (col3W + 10) * 2,y, col3W, 220);
     y += 36;
 
-    MoveWindow(lblOutput_,       leftX, y, leftW, 18, TRUE);
+    place(lblOutput_,       leftX, y, leftW, 18);
     y += 20;
-    MoveWindow(edtOutput_,       leftX + 3, y + 5, leftW - 96, 19, TRUE);
-    MoveWindow(btnBrowseOutput_, leftX + leftW - 84, y, 84, 28, TRUE);
+    place(edtOutput_,       leftX + 3, y + 5, leftW - 96, 19);
+    place(btnBrowseOutput_, leftX + leftW - 84, y, 84, 28);
     y += 38;
 
     int auxBtnW = 92;
     int expBtnW = leftW - auxBtnW * 2 - 16;
-    MoveWindow(btnExport_,     leftX,                          y, expBtnW, 38, TRUE);
-    MoveWindow(btnOpenFolder_, leftX + expBtnW + 8,            y, auxBtnW, 38, TRUE);
-    MoveWindow(btnPlayVideo_,  leftX + expBtnW + auxBtnW + 16, y, auxBtnW, 38, TRUE);
+    place(btnExport_,     leftX,                          y, expBtnW, 38);
+    place(btnOpenFolder_, leftX + expBtnW + 8,            y, auxBtnW, 38);
+    place(btnPlayVideo_,  leftX + expBtnW + auxBtnW + 16, y, auxBtnW, 38);
     y += 46;
 
-    MoveWindow(progressBar_, leftX, y, leftW, 12, TRUE);
+    place(progressBar_, leftX, y, leftW, 12);
     y += 18;
-    MoveWindow(lblStatus_,   leftX, y, leftW, 20, TRUE);
+    place(lblStatus_,   leftX, y, leftW, 20);
 
     // === Card 3: Right Inspector Panel ===
     rcCardRight_ = { rightCardX, outer, rightCardX + rightCardW, H - outer };
 
     int presetY = outer + cp;
-    MoveWindow(lblUserPreset_,   rightX,                presetY + 5, 58, 18, TRUE);
-    MoveWindow(cmbUserPreset_,   rightX + 60,           presetY,     rightW - 210, 260, TRUE);
-    MoveWindow(btnSavePreset_,   rightX + rightW - 144, presetY,     86, 26, TRUE);
-    MoveWindow(btnDeletePreset_, rightX + rightW - 54,  presetY,     54, 26, TRUE);
+    place(lblUserPreset_,   rightX,                presetY + 5, 58, 18);
+    place(cmbUserPreset_,   rightX + 60,           presetY,     rightW - 210, 260);
+    place(btnSavePreset_,   rightX + rightW - 144, presetY,     86, 26);
+    place(btnDeletePreset_, rightX + rightW - 54,  presetY,     54, 26);
 
     int tabY = presetY + 36;
     int tabW = (rightW - 12) / 3;
-    MoveWindow(btnTabMedia_,  rightX,                  tabY, tabW, 34, TRUE);
-    MoveWindow(btnTabParams_, rightX + tabW + 6,       tabY, tabW, 34, TRUE);
-    MoveWindow(btnTabStyle_,  rightX + (tabW + 6) * 2, tabY, rightW - (tabW + 6) * 2, 34, TRUE);
+    place(btnTabMedia_,  rightX,                  tabY, tabW, 34);
+    place(btnTabParams_, rightX + tabW + 6,       tabY, tabW, 34);
+    place(btnTabStyle_,  rightX + (tabW + 6) * 2, tabY, rightW - (tabW + 6) * 2, 34);
 
     VisualTemplateId tmpl = cfg_.templateId;
-    bool showAlbum = (tmpl == VisualTemplateId::CoverLyricsBars || tmpl == VisualTemplateId::CircularPureBars);
+    const TemplateUiManifest& manifest = getTemplateUiManifest(tmpl);
 
     // --- Tab 0 Layout ---
     int ry = tabY + 46;
-    MoveWindow(lblAudio_,       rightX, ry, rightW, 18, TRUE);
+    place(lblAudio_,       rightX, ry, rightW, 18);
     ry += 20;
-    MoveWindow(edtAudio_,       rightX + 3, ry + 5, rightW - 108, 19, TRUE);
-    MoveWindow(btnBrowseAudio_, rightX + rightW - 96, ry, 96, 28, TRUE);
+    place(edtAudio_,       rightX + 3, ry + 5, rightW - 108, 19);
+    place(btnBrowseAudio_, rightX + rightW - 96, ry, 96, 28);
     ry += 36;
 
-    MoveWindow(lblDuration_,       rightX, ry, rightW, 18, TRUE);
+    place(lblDuration_,       rightX, ry, rightW, 18);
     ry += 20;
-    MoveWindow(edtDurationLocked_, rightX + 3, ry + 5, rightW - 6, 19, TRUE);
+    place(edtDurationLocked_, rightX + 3, ry + 5, rightW - 6, 19);
     ry += 36;
 
-    MoveWindow(lblTitle_, rightX, ry, rightW, 18, TRUE);
+    place(lblTitle_, rightX, ry, rightW, 18);
     ry += 20;
-    MoveWindow(edtTitle_, rightX + 3, ry + 5, rightW - 6, 19, TRUE);
+    place(edtTitle_, rightX + 3, ry + 5, rightW - 6, 19);
     ry += 36;
 
-    if (showAlbum) {
+    if (manifest.showAlbumField) {
         int halfRW = (rightW - 12) / 2;
-        MoveWindow(lblArtist_, rightX,               ry, halfRW, 18, TRUE);
-        MoveWindow(lblAlbum_,  rightX + halfRW + 12, ry, rightW - halfRW - 12, 18, TRUE);
+        place(lblArtist_, rightX,               ry, halfRW, 18);
+        place(lblAlbum_,  rightX + halfRW + 12, ry, rightW - halfRW - 12, 18);
         ry += 20;
-        MoveWindow(edtArtist_, rightX + 3,               ry + 5, halfRW - 6, 19, TRUE);
-        MoveWindow(edtAlbum_,  rightX + halfRW + 15,     ry + 5, rightW - halfRW - 18, 19, TRUE);
+        place(edtArtist_, rightX + 3,               ry + 5, halfRW - 6, 19);
+        place(edtAlbum_,  rightX + halfRW + 15,     ry + 5, rightW - halfRW - 18, 19);
     } else {
-        MoveWindow(lblArtist_, rightX, ry, rightW, 18, TRUE);
+        place(lblArtist_, rightX, ry, rightW, 18);
         ry += 20;
-        MoveWindow(edtArtist_, rightX + 3, ry + 5, rightW - 6, 19, TRUE);
+        place(edtArtist_, rightX + 3, ry + 5, rightW - 6, 19);
     }
     ry += 36;
 
-    MoveWindow(lblCover_,       rightX, ry, rightW, 18, TRUE);
+    place(lblCover_,       rightX, ry, rightW, 18);
     ry += 20;
-    MoveWindow(edtCover_,       rightX + 3, ry + 5, rightW - 170, 19, TRUE);
-    MoveWindow(btnBrowseCover_, rightX + rightW - 158, ry, 94, 28, TRUE);
-    MoveWindow(btnClearCover_,  rightX + rightW - 58,  ry, 58, 28, TRUE);
+    place(edtCover_,       rightX + 3, ry + 5, rightW - 170, 19);
+    place(btnBrowseCover_, rightX + rightW - 158, ry, 94, 28);
+    place(btnClearCover_,  rightX + rightW - 58,  ry, 58, 28);
     ry += 36;
 
-    MoveWindow(lblBg_,       rightX, ry, rightW, 18, TRUE);
+    place(lblBg_,       rightX, ry, rightW, 18);
     ry += 20;
-    MoveWindow(edtBg_,       rightX + 3, ry + 5, rightW - 234, 19, TRUE);
-    MoveWindow(btnBrowseBg_, rightX + rightW - 222, ry, 94, 28, TRUE);
-    MoveWindow(btnSyncBg_,   rightX + rightW - 122, ry, 58, 28, TRUE);
-    MoveWindow(btnClearBg_,  rightX + rightW - 58,  ry, 58, 28, TRUE);
+    place(edtBg_,       rightX + 3, ry + 5, rightW - 234, 19);
+    place(btnBrowseBg_, rightX + rightW - 222, ry, 94, 28);
+    place(btnSyncBg_,   rightX + rightW - 122, ry, 58, 28);
+    place(btnClearBg_,  rightX + rightW - 58,  ry, 58, 28);
     ry += 36;
 
-    MoveWindow(lblLyrics_, rightX, ry, rightW, 18, TRUE);
+    place(lblLyrics_, rightX, ry, rightW, 18);
     ry += 20;
     int lyricsH = std::max(84, (H - outer - cp) - ry - 40);
-    MoveWindow(edtLyrics_, rightX + 3, ry + 3, rightW - 6, lyricsH, TRUE);
+    place(edtLyrics_, rightX + 3, ry + 3, rightW - 6, lyricsH);
     ry += lyricsH + 12;
-    MoveWindow(btnImportLyrics_, rightX,       ry, 108, 28, TRUE);
-    MoveWindow(btnClearLyrics_,  rightX + 116, ry, 88,  28, TRUE);
+    place(btnImportLyrics_, rightX,       ry, 108, 28);
+    place(btnClearLyrics_,  rightX + 116, ry, 88,  28);
 
-    // --- Tab 1 Layout (Compact dynamic 2-column grid of ONLY applicable sliders!) ---
+    // --- Tab 1 Layout (Driven directly by per-template parameter manifest!) ---
     int py = tabY + 48;
     int sColW = (rightW - 18) / 2;
     int visSl = 0;
-    for (int i = 0; i < kNumSliders; ++i) {
-        if (!isSliderApplicable(i, tmpl)) continue;
+    for (SliderIdx sIdx : manifest.fxSliders) {
+        int i = static_cast<int>(sIdx);
         int col = visSl % 2;
         int row = visSl / 2;
         int cx = rightX + col * (sColW + 18);
         int cy = py + row * 58;
-        MoveWindow(paramSliders_[i].lblName, cx,              cy,      sColW - 64, 18, TRUE);
-        MoveWindow(paramSliders_[i].lblVal,  cx + sColW - 64, cy,      64,         18, TRUE);
-        MoveWindow(paramSliders_[i].track,   cx,              cy + 20, sColW,      24, TRUE);
+        place(paramSliders_[i].lblName, cx,              cy,      sColW - 64, 18);
+        place(paramSliders_[i].lblVal,  cx + sColW - 64, cy,      64,         18);
+        place(paramSliders_[i].track,   cx,              cy + 20, sColW,      24);
         ++visSl;
     }
 
     int slRows = (visSl + 1) / 2;
     int btnY = py + slRows * 58 + 14;
     int bHalf = (rightW - 10) / 2;
-    MoveWindow(btnApplyFft_,      rightX,            btnY, bHalf,          34, TRUE);
-    MoveWindow(btnResetDefaults_, rightX + bHalf + 10,btnY, rightW - bHalf - 10, 34, TRUE);
+    place(btnApplyFft_,      rightX,            btnY, bHalf,          34);
+    place(btnResetDefaults_, rightX + bHalf + 10,btnY, rightW - bHalf - 10, 34);
 
-    // --- Tab 2 Layout (Typography + Compact grid of ONLY applicable style sliders & toggles!) ---
+    // --- Tab 2 Layout (Typography + manifest-driven style sliders & toggles!) ---
     int sy = tabY + 46;
-    MoveWindow(lblFontFamily_, rightX, sy, rightW, 18, TRUE);
+    place(lblFontFamily_, rightX, sy, rightW, 18);
     sy += 20;
-    MoveWindow(cmbFontFamily_, rightX, sy, rightW, 340, TRUE);
+    place(cmbFontFamily_, rightX, sy, rightW, 340);
     sy += 38;
 
     int halfSW = (rightW - 14) / 2;
-    MoveWindow(lblFontWeight_,    rightX,               sy, halfSW, 18, TRUE);
-    MoveWindow(lblTextColorMode_, rightX + halfSW + 14, sy, rightW - halfSW - 14, 18, TRUE);
+    place(lblFontWeight_,    rightX,               sy, halfSW, 18);
+    place(lblTextColorMode_, rightX + halfSW + 14, sy, rightW - halfSW - 14, 18);
     sy += 20;
-    MoveWindow(cmbFontWeight_,    rightX,               sy, halfSW, 200, TRUE);
-    MoveWindow(cmbTextColorMode_, rightX + halfSW + 14, sy, rightW - halfSW - 62, 200, TRUE);
-    MoveWindow(btnPickTextColor_, rightX + rightW - 44, sy, 44, 26, TRUE);
+    place(cmbFontWeight_,    rightX,               sy, halfSW, 200);
+    place(cmbTextColorMode_, rightX + halfSW + 14, sy, rightW - halfSW - 62, 200);
+    place(btnPickTextColor_, rightX + rightW - 44, sy, 44, 26);
     sy += 42;
 
     int visSt = 0;
-    for (int i = 0; i < kNumStyleSliders; ++i) {
+    for (StyleSliderIdx sIdx : manifest.styleSliders) {
+        int i = static_cast<int>(sIdx);
         if (!isStyleSliderApplicable(i, tmpl)) continue;
         int col = visSt % 2;
         int row = visSt / 2;
         int cx = rightX + col * (sColW + 18);
         int cy = sy + row * 56;
-        MoveWindow(styleSliders_[i].lblName, cx,              cy,      sColW - 64, 18, TRUE);
-        MoveWindow(styleSliders_[i].lblVal,  cx + sColW - 64, cy,      64,         18, TRUE);
-        MoveWindow(styleSliders_[i].track,   cx,              cy + 20, sColW,      24, TRUE);
+        place(styleSliders_[i].lblName, cx,              cy,      sColW - 64, 18);
+        place(styleSliders_[i].lblVal,  cx + sColW - 64, cy,      64,         18);
+        place(styleSliders_[i].track,   cx,              cy + 20, sColW,      24);
         ++visSt;
     }
 
     int stRows = (visSt + 1) / 2;
     int chkY = sy + stRows * 56 + 16;
     int chkW = (rightW - 16) / 3;
-    HWND smallChks[] = { chkShowCover_, chkShowTitles_, chkShowProgress_, chkShowTime_, chkShowRays_, chkBaseRing_ };
     int visChk = 0;
-    for (HWND c : smallChks) {
-        if (!isCheckboxApplicable(c, tmpl)) continue;
+    for (ToggleIdx tIdx : manifest.smallToggles) {
+        HWND c = toggleHwndFromIndex(tIdx);
+        if (!c) continue;
         int col = visChk % 3;
         int row = visChk / 3;
-        MoveWindow(c, rightX + col * (chkW + 8), chkY + row * 32, chkW, 26, TRUE);
+        place(c, rightX + col * (chkW + 8), chkY + row * 32, chkW, 26);
         ++visChk;
     }
     int chkRows = (visChk + 2) / 3;
-    MoveWindow(chkFilmNoise_, rightX, chkY + chkRows * 32 + 4, rightW, 26, TRUE);
+    place(chkFilmNoise_, rightX, chkY + chkRows * 32 + 4, rightW, 26);
+
+    if (hdwp) {
+        EndDeferWindowPos(hdwp);
+    }
 }
 
 LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
@@ -1486,8 +1628,12 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_SIZE:
-            layoutControls(LOWORD(lp), HIWORD(lp));
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (wp != SIZE_MINIMIZED) {
+                layoutControls(LOWORD(lp), HIWORD(lp));
+                RedrawWindow(hwnd_, &rcCardRight_,  nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+                RedrawWindow(hwnd_, &rcCardExport_, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return 0;
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);

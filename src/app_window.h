@@ -34,11 +34,13 @@ private:
     void layoutControls(int clientW, int clientH);
     void paintBackgroundAndCards(HDC hdc, int clientW, int clientH);
     void switchRightTab(int tabIdx);
+    void applyControlVisibility(bool doHide, bool doShow);
     void refreshControlVisibility();
     void relayoutCurrentClient();
     bool isSliderApplicable(int idx, VisualTemplateId tmpl) const;
     bool isStyleSliderApplicable(int idx, VisualTemplateId tmpl) const;
     bool isCheckboxApplicable(HWND chk, VisualTemplateId tmpl) const;
+    HWND toggleHwndFromIndex(int toggleIdx) const;
     void rebuildLyricsPosCombo(VisualTemplateId tmpl, LyricsPosition desiredPos);
     void refreshUserPresetsCombo(const std::wstring& selectName = L"");
     void onSaveUserPreset();

@@ -709,7 +709,7 @@ void GpuRenderer::runBlurPass(ID3D11ShaderResourceView* src, ID3D11RenderTargetV
 }
 
 void GpuRenderer::rebuildBackground(const ColorPreset& theme, float blurStrength) {
-    lastBlurStrength_ = std::clamp(blurStrength, 0.1f, 2.5f);
+    lastBlurStrength_ = std::clamp(blurStrength, 0.0f, 2.5f);
     if (!ctx_ || !bgBlurA_.rtv) return;
 
     ctx_->RSSetState(noCullRast_.get());
