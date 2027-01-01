@@ -156,7 +156,7 @@ bool analyzeAudioForVideo(
     double actualDur = static_cast<double>(pcm.size()) / static_cast<double>(kSampleRate);
     if (durationSec <= 0.05) durationSec = actualDur;
 
-    const int fps = std::clamp(opts.fps, 15, 120);
+    const int fps = std::clamp(opts.fps, 1, 240);
     const int kBins = std::clamp(opts.numBins, 16, AudioAnalysis::kMaxBins);
     const double minFreq = std::clamp<double>(opts.startFreqHz, 16.0, 1000.0);
     const double maxFreq = std::clamp<double>(opts.endFreqHz, minFreq + 200.0, 18000.0);

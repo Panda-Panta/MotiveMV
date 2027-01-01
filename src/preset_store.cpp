@@ -221,12 +221,11 @@ bool applyKeyValueToConfig(const std::string& k, const std::string& v, RenderCon
         } else if (k == "height") {
             cfg.height = std::clamp(std::stoi(v), 360, 4320);
         } else if (k == "fps") {
-            int f = std::stoi(v);
-            if (f == 30 || f == 60 || f == 120) cfg.fps = f;
+            cfg.fps = std::clamp(std::stoi(v), 1, 240);
         } else if (k == "encoder") {
             cfg.encoder = static_cast<EncoderPreference>(std::clamp(std::stoi(v), 0, 5));
         } else if (k == "bitrateMbps") {
-            cfg.bitrateMbps = std::clamp(std::stoi(v), 4, 60);
+            cfg.bitrateMbps = std::clamp(std::stof(v), 1.0f, 500.0f);
         } else if (k == "previewVolume") {
             cfg.previewVolume = std::clamp(std::stof(v), 0.0f, 1.0f);
         } else if (k == "previewMuted") {
@@ -315,6 +314,13 @@ void copyTemplateParams(const RenderConfig& src, RenderConfig& dst) {
 
 std::wstring getPresetsDirectory() {
     return (fs::path(getExeDirectory()) / L"presets").wstring();
+}
+
+std::wstring getDefaultOutputsDirectory() {
+    fs::path dir = fs::path(getExeDirectory()) / L"outputs";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return dir.wstring();
 }
 
 std::wstring getAutoSettingsPath() {
@@ -442,9 +448,9 @@ bool saveAutoSettings(const AppAutoSettings& st) {
     oss << "container=" << static_cast<int>(st.container) << "\n";
     oss << "width=" << st.width << "\n";
     oss << "height=" << st.height << "\n";
-    oss << "fps=" << st.fps << "\n";
+    oss << "fps=" << std::clamp(st.fps, 1, 240) << "\n";
     oss << "encoder=" << static_cast<int>(st.encoder) << "\n";
-    oss << "bitrateMbps=" << st.bitrateMbps << "\n";
+    oss << "bitrateMbps=" << fmtFloat(std::clamp(st.bitrateMbps, 1.0f, 500.0f)) << "\n";
     oss << "previewVolume=" << fmtFloat(st.previewVolume) << "\n";
     oss << "previewMuted=" << (st.previewMuted ? 1 : 0) << "\n";
 
@@ -521,14 +527,13 @@ bool loadAutoSettings(AppAutoSettings& st) {
                     st.height = std::clamp(std::stoi(v), 360, 4320);
                     loadedAny = true;
                 } else if (k == "fps") {
-                    int f = std::stoi(v);
-                    if (f == 30 || f == 60 || f == 120) st.fps = f;
+                    st.fps = std::clamp(std::stoi(v), 1, 240);
                     loadedAny = true;
                 } else if (k == "encoder") {
                     st.encoder = static_cast<EncoderPreference>(std::clamp(std::stoi(v), 0, 5));
                     loadedAny = true;
                 } else if (k == "bitrateMbps") {
-                    st.bitrateMbps = std::clamp(std::stoi(v), 4, 60);
+                    st.bitrateMbps = std::clamp(std::stof(v), 1.0f, 500.0f);
                     loadedAny = true;
                 } else if (k == "previewVolume") {
                     st.previewVolume = std::clamp(std::stof(v), 0.0f, 1.0f);

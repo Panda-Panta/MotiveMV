@@ -53,9 +53,9 @@ enum CtrlId : int {
     ID_BTN_PICK_COLOR,
     ID_CMB_LYRICS_POS,
     ID_CMB_RES,
-    ID_CMB_FPS,
+    ID_EDT_FPS,
     ID_CMB_ENCODER,
-    ID_CMB_BITRATE,
+    ID_EDT_BITRATE,
     ID_EDT_OUTPUT,
     ID_BTN_BROWSE_OUTPUT,
     ID_BTN_EXPORT,
@@ -306,7 +306,18 @@ bool openFileDialog(HWND owner, const wchar_t* title, const wchar_t* filter, std
 
 bool saveFileDialog(HWND owner, const wchar_t* title, const wchar_t* filter, const wchar_t* defExt, const std::wstring& initial, std::wstring& outPath) {
     wchar_t buf[MAX_PATH * 4] = {};
-    wcsncpy(buf, initial.c_str(), std::size(buf) - 1);
+    std::wstring initDir;
+    std::error_code ec;
+    if (!initial.empty()) {
+        fs::path ip(initial);
+        if (fs::is_directory(ip, ec) || initial.back() == L'\\' || initial.back() == L'/') {
+            initDir = ip.wstring();
+        } else {
+            if (ip.has_parent_path()) initDir = ip.parent_path().wstring();
+            std::wstring fn = ip.filename().wstring();
+            wcsncpy(buf, fn.c_str(), std::size(buf) - 1);
+        }
+    }
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = owner;
@@ -315,12 +326,31 @@ bool saveFileDialog(HWND owner, const wchar_t* title, const wchar_t* filter, con
     ofn.lpstrDefExt = defExt;
     ofn.lpstrFile = buf;
     ofn.nMaxFile = static_cast<DWORD>(std::size(buf));
+    if (!initDir.empty()) ofn.lpstrInitialDir = initDir.c_str();
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (GetSaveFileNameW(&ofn)) {
         outPath = buf;
         return true;
     }
     return false;
+}
+
+std::wstring formatBitrateText(float mbps) {
+    float v = std::clamp(mbps, 1.0f, 500.0f);
+    wchar_t buf[32];
+    if (std::abs(v - std::round(v)) < 0.05f) {
+        swprintf(buf, 32, L"%d", static_cast<int>(std::lround(v)));
+    } else {
+        swprintf(buf, 32, L"%.1f", v);
+    }
+    return buf;
+}
+
+bool isDirectoryLikePath(const std::wstring& pathStr) {
+    if (pathStr.empty()) return true;
+    if (pathStr.back() == L'\\' || pathStr.back() == L'/') return true;
+    std::error_code ec;
+    return fs::is_directory(fs::path(pathStr), ec);
 }
 
 bool isImageExtension(const std::wstring& extLower) {
@@ -589,7 +619,7 @@ bool AppWindow::create(HINSTANCE hInstance, int nCmdShow) {
     hwnd_ = CreateWindowExW(
         WS_EX_ACCEPTFILES,
         L"MotiveMVMainWindow",
-        L"Motive MV Studio",
+        kAppTitle,
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT, 1440, 890,
         nullptr, nullptr, hInstance, this);
@@ -604,6 +634,7 @@ bool AppWindow::create(HINSTANCE hInstance, int nCmdShow) {
     createControls();
     pushBasicSettingsToUi();
     pushConfigToParamControls();
+    applyDefaultOutputPath();
     switchRightTab(0);
 
     RECT rc{};
@@ -755,11 +786,8 @@ void AppWindow::createControls() {
     SendMessageW(cmbRes_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"2560 × 1440"));
     SendMessageW(cmbRes_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"3840 × 2160"));
 
-    lblFps_ = mkLabel(L"帧率");
-    cmbFps_ = mkCombo(ID_CMB_FPS);
-    SendMessageW(cmbFps_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"60 FPS"));
-    SendMessageW(cmbFps_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"120 FPS"));
-    SendMessageW(cmbFps_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"30 FPS"));
+    lblFps_ = mkLabel(L"帧率 · FPS");
+    edtFps_ = mkEdit(ID_EDT_FPS, ES_NUMBER, fontMono_);
 
     lblEncoder_ = mkLabel(L"编码器");
     cmbEncoder_ = mkCombo(ID_CMB_ENCODER);
@@ -770,13 +798,8 @@ void AppWindow::createControls() {
     SendMessageW(cmbEncoder_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"AMD AMF"));
     SendMessageW(cmbEncoder_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"CPU libx264"));
 
-    lblBitrate_ = mkLabel(L"视频码率");
-    cmbBitrate_ = mkCombo(ID_CMB_BITRATE);
-    SendMessageW(cmbBitrate_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"14 Mbps"));
-    SendMessageW(cmbBitrate_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"22 Mbps"));
-    SendMessageW(cmbBitrate_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"35 Mbps"));
-    SendMessageW(cmbBitrate_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"50 Mbps"));
-    SendMessageW(cmbBitrate_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"8 Mbps"));
+    lblBitrate_ = mkLabel(L"视频码率 · Mbps");
+    edtBitrate_ = mkEdit(ID_EDT_BITRATE, 0, fontMono_);
 
     lblOutput_       = mkLabel(L"输出视频路径");
     edtOutput_       = mkEdit(ID_EDT_OUTPUT, 0);
@@ -1146,19 +1169,13 @@ void AppWindow::pushBasicSettingsToUi() {
     else if (cfg_.width >= 3840) rIdx = 3;
     SendMessageW(cmbRes_, CB_SETCURSEL, rIdx, 0);
 
-    int fIdx = 0;
-    if (cfg_.fps == 120) fIdx = 1;
-    else if (cfg_.fps == 30) fIdx = 2;
-    SendMessageW(cmbFps_, CB_SETCURSEL, fIdx, 0);
+    cfg_.fps = std::clamp(cfg_.fps, 1, 240);
+    SetWindowTextW(edtFps_, std::to_wstring(cfg_.fps).c_str());
 
     SendMessageW(cmbEncoder_, CB_SETCURSEL, std::clamp(static_cast<int>(cfg_.encoder), 0, 5), 0);
 
-    int bIdx = 0;
-    if (cfg_.bitrateMbps >= 45) bIdx = 3;
-    else if (cfg_.bitrateMbps >= 30) bIdx = 2;
-    else if (cfg_.bitrateMbps >= 20) bIdx = 1;
-    else if (cfg_.bitrateMbps <= 10) bIdx = 4;
-    SendMessageW(cmbBitrate_, CB_SETCURSEL, bIdx, 0);
+    cfg_.bitrateMbps = std::clamp(cfg_.bitrateMbps, 1.0f, 500.0f);
+    SetWindowTextW(edtBitrate_, formatBitrateText(cfg_.bitrateMbps).c_str());
 
     int volPct = std::clamp(static_cast<int>(std::lround(cfg_.previewVolume * 100.0f)), 0, 100);
     SendMessageW(sliderVolume_, TBM_SETPOS, TRUE, volPct);
@@ -1556,9 +1573,9 @@ void AppWindow::layoutControls(int W, int H) {
     place(lblEncoder_, leftX + col3W + 10,      y, col3W, 18);
     place(lblBitrate_, leftX + (col3W + 10) * 2,y, col3W, 18);
     y += 20;
-    place(cmbFps_,     leftX,                   y, col3W, 200);
-    place(cmbEncoder_, leftX + col3W + 10,      y, col3W, 220);
-    place(cmbBitrate_, leftX + (col3W + 10) * 2,y, col3W, 220);
+    place(edtFps_,     leftX + 3,                    y + 5, col3W - 6, 17);
+    place(cmbEncoder_, leftX + col3W + 10,           y,     col3W,     220);
+    place(edtBitrate_, leftX + (col3W + 10) * 2 + 3, y + 5, col3W - 6, 17);
     y += 36;
 
     place(lblOutput_,       leftX, y, leftW, 18);
@@ -1939,10 +1956,27 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         break;
                 }
             } else if ((code == EN_SETFOCUS || code == EN_KILLFOCUS) && !updatingControls_) {
+                if (code == EN_KILLFOCUS) {
+                    if (id == ID_EDT_FPS) {
+                        int prevFps = lastAnalyzedFps_;
+                        parseFpsEdit(true);
+                        autoSaveSettings();
+                        if (cfg_.fps != prevFps && !meta_.audioPath.empty()) {
+                            triggerAsyncAudioAnalysis();
+                        }
+                    } else if (id == ID_EDT_BITRATE) {
+                        parseBitrateEdit(true);
+                        autoSaveSettings();
+                    }
+                }
                 InvalidateRect(hwnd_, nullptr, FALSE);
             } else if (code == EN_CHANGE && !updatingControls_) {
                 if (id == ID_EDT_TITLE || id == ID_EDT_ARTIST || id == ID_EDT_ALBUM || id == ID_EDT_LYRICS) {
                     onMetadataEdited();
+                } else if (id == ID_EDT_FPS) {
+                    if (parseFpsEdit(false)) autoSaveSettings();
+                } else if (id == ID_EDT_BITRATE) {
+                    if (parseBitrateEdit(false)) autoSaveSettings();
                 } else if (id == ID_EDT_OUTPUT) {
                     cfg_.outputPath = getWindowTextStr(edtOutput_);
                 }
@@ -1952,7 +1986,7 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (id == ID_CMB_USER_PRESET) {
                     onLoadSelectedUserPreset();
                 } else {
-                    onSettingsChanged(id == ID_CMB_TEMPLATE, id == ID_CMB_CONTAINER, id == ID_CMB_FPS);
+                    onSettingsChanged(id == ID_CMB_TEMPLATE, id == ID_CMB_CONTAINER, false);
                     if (id == ID_CMB_LYRICS_POS) {
                         relayoutCurrentClient();
                     }
@@ -1976,7 +2010,8 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 SetBkColor(hdc, ui::kColLocked);
                 return reinterpret_cast<LRESULT>(brLocked_);
             }
-            if (ctl == edtAudio_ || ctl == edtCover_ || ctl == edtBg_) {
+            if (ctl == edtAudio_ || ctl == edtCover_ || ctl == edtBg_ ||
+                ctl == edtFps_ || ctl == edtBitrate_ || ctl == edtOutput_) {
                 SetTextColor(hdc, ui::kColSubText);
                 SetBkColor(hdc, ui::kColInput);
                 return reinterpret_cast<LRESULT>(brEdit_);
@@ -2213,7 +2248,8 @@ void AppWindow::triggerAsyncAudioAnalysis() {
     std::wstring audioCopy = meta_.audioPath;
     double durCopy = meta_.durationSec;
     AudioAnalyzeOptions opts;
-    opts.fps = cfg_.fps;
+    lastAnalyzedFps_ = std::clamp(cfg_.fps, 1, 240);
+    opts.fps = lastAnalyzedFps_;
     opts.numBins = cfg_.barCount;
     opts.startFreqHz = cfg_.startFreqHz;
     opts.endFreqHz = cfg_.endFreqHz;
@@ -2321,10 +2357,17 @@ void AppWindow::loadAudioFile(const std::wstring& path) {
 }
 
 void AppWindow::applyDefaultOutputPath() {
-    if (meta_.audioPath.empty()) return;
+    fs::path outDir(getDefaultOutputsDirectory());
+    if (meta_.audioPath.empty()) {
+        cfg_.outputPath.clear();
+        updatingControls_ = true;
+        SetWindowTextW(edtOutput_, (outDir.wstring() + L"\\").c_str());
+        updatingControls_ = false;
+        return;
+    }
     fs::path p(meta_.audioPath);
     std::wstring ext = (cfg_.container == OutputContainer::MkvLossless) ? L"_MV.mkv" : L"_MV.mp4";
-    fs::path out = p.parent_path() / (p.stem().wstring() + ext);
+    fs::path out = outDir / (p.stem().wstring() + ext);
     cfg_.outputPath = out.wstring();
     updatingControls_ = true;
     SetWindowTextW(edtOutput_, cfg_.outputPath.c_str());
@@ -2419,7 +2462,10 @@ void AppWindow::onSelectOutputFile() {
     const wchar_t* filter = isMkv
         ? L"MKV 视频 (*.mkv)\0*.mkv\0MP4 视频 (*.mp4)\0*.mp4\0"
         : L"MP4 视频 (*.mp4)\0*.mp4\0MKV 视频 (*.mkv)\0*.mkv\0";
-    if (saveFileDialog(hwnd_, L"选择输出视频路径", filter, isMkv ? L"mkv" : L"mp4", cfg_.outputPath, out)) {
+    std::wstring initial = isDirectoryLikePath(cfg_.outputPath)
+        ? getDefaultOutputsDirectory()
+        : cfg_.outputPath;
+    if (saveFileDialog(hwnd_, L"选择输出视频路径", filter, isMkv ? L"mkv" : L"mp4", initial, out)) {
         cfg_.outputPath = out;
         updatingControls_ = true;
         SetWindowTextW(edtOutput_, out.c_str());
@@ -2557,6 +2603,66 @@ void AppWindow::onMetadataEdited() {
     lyrics_.parse(meta_.lyricsText, std::max(1.0, meta_.durationSec));
 }
 
+bool AppWindow::parseFpsEdit(bool normalizeUi) {
+    std::wstring txt = getWindowTextStr(edtFps_);
+    bool valid = false;
+    int parsed = cfg_.fps;
+    if (!txt.empty()) {
+        wchar_t* endPtr = nullptr;
+        long v = std::wcstol(txt.c_str(), &endPtr, 10);
+        if (endPtr && endPtr != txt.c_str()) {
+            while (*endPtr == L' ' || *endPtr == L'\t') ++endPtr;
+            if (*endPtr == L'\0' && v >= 1 && v <= 240) {
+                parsed = static_cast<int>(v);
+                valid = true;
+            } else if (*endPtr == L'\0' && normalizeUi && v > 0) {
+                parsed = std::clamp(static_cast<int>(v), 1, 240);
+                valid = true;
+            }
+        }
+    }
+    if (valid) {
+        cfg_.fps = parsed;
+    }
+    if (normalizeUi) {
+        cfg_.fps = std::clamp(cfg_.fps, 1, 240);
+        updatingControls_ = true;
+        SetWindowTextW(edtFps_, std::to_wstring(cfg_.fps).c_str());
+        updatingControls_ = false;
+    }
+    return valid;
+}
+
+bool AppWindow::parseBitrateEdit(bool normalizeUi) {
+    std::wstring txt = getWindowTextStr(edtBitrate_);
+    bool valid = false;
+    float parsed = cfg_.bitrateMbps;
+    if (!txt.empty()) {
+        wchar_t* endPtr = nullptr;
+        float v = std::wcstof(txt.c_str(), &endPtr);
+        if (endPtr && endPtr != txt.c_str() && std::isfinite(v)) {
+            while (*endPtr == L' ' || *endPtr == L'\t') ++endPtr;
+            if (*endPtr == L'\0' && v >= 1.0f && v <= 500.0f) {
+                parsed = v;
+                valid = true;
+            } else if (*endPtr == L'\0' && normalizeUi && v > 0.0f) {
+                parsed = std::clamp(v, 1.0f, 500.0f);
+                valid = true;
+            }
+        }
+    }
+    if (valid) {
+        cfg_.bitrateMbps = parsed;
+    }
+    if (normalizeUi) {
+        cfg_.bitrateMbps = std::clamp(cfg_.bitrateMbps, 1.0f, 500.0f);
+        updatingControls_ = true;
+        SetWindowTextW(edtBitrate_, formatBitrateText(cfg_.bitrateMbps).c_str());
+        updatingControls_ = false;
+    }
+    return valid;
+}
+
 void AppWindow::syncUiToConfig() {
     int tIdx = static_cast<int>(SendMessageW(cmbTemplate_, CB_GETCURSEL, 0, 0));
     cfg_.templateId = static_cast<VisualTemplateId>(std::clamp(tIdx, 0, 3));
@@ -2583,27 +2689,16 @@ void AppWindow::syncUiToConfig() {
         default: cfg_.width = 1920; cfg_.height = 1080; break;
     }
 
-    int fIdx = static_cast<int>(SendMessageW(cmbFps_, CB_GETCURSEL, 0, 0));
-    switch (fIdx) {
-        case 1: cfg_.fps = 120; break;
-        case 2: cfg_.fps = 30; break;
-        default: cfg_.fps = 60; break;
-    }
+    parseFpsEdit(true);
 
     int eIdx = static_cast<int>(SendMessageW(cmbEncoder_, CB_GETCURSEL, 0, 0));
     cfg_.encoder = static_cast<EncoderPreference>(std::clamp(eIdx, 0, 5));
 
-    int bIdx = static_cast<int>(SendMessageW(cmbBitrate_, CB_GETCURSEL, 0, 0));
-    switch (bIdx) {
-        case 1: cfg_.bitrateMbps = 22; break;
-        case 2: cfg_.bitrateMbps = 35; break;
-        case 3: cfg_.bitrateMbps = 50; break;
-        case 4: cfg_.bitrateMbps = 8; break;
-        default: cfg_.bitrateMbps = 14; break;
-    }
+    parseBitrateEdit(true);
 
     pullParamControlsToConfig();
-    cfg_.outputPath = getWindowTextStr(edtOutput_);
+    std::wstring outTxt = getWindowTextStr(edtOutput_);
+    cfg_.outputPath = isDirectoryLikePath(outTxt) ? L"" : outTxt;
 }
 
 void AppWindow::onSettingsChanged(bool templateChanged, bool formatChanged, bool fpsChanged) {
@@ -2633,7 +2728,7 @@ void AppWindow::onSettingsChanged(bool templateChanged, bool formatChanged, bool
         if (fpsChanged) {
             triggerAsyncAudioAnalysis();
         }
-        if (formatChanged && !cfg_.outputPath.empty()) {
+        if (formatChanged && !isDirectoryLikePath(cfg_.outputPath)) {
             fs::path p(cfg_.outputPath);
             p.replace_extension((cfg_.container == OutputContainer::MkvLossless) ? L".mkv" : L".mp4");
             cfg_.outputPath = p.wstring();
@@ -2663,7 +2758,7 @@ void AppWindow::setControlsEnabledForExport(bool exporting) {
     en(btnBrowseCover_); en(btnClearCover_); en(btnBrowseBg_); en(btnSyncBg_); en(btnClearBg_);
     en(edtLyrics_); en(btnImportLyrics_); en(btnClearLyrics_);
     en(cmbTemplate_); en(cmbContainer_); en(cmbPreset_); en(btnPickColor_);
-    en(cmbLyricsPos_); en(cmbRes_); en(cmbFps_); en(cmbEncoder_); en(cmbBitrate_);
+    en(cmbLyricsPos_); en(cmbRes_); en(edtFps_); en(cmbEncoder_); en(edtBitrate_);
     en(edtOutput_); en(btnBrowseOutput_);
     en(btnApplyFft_); en(btnResetDefaults_); en(chkBeatBlur_);
     for (int i = 0; i < kNumSliders; ++i) {
@@ -2702,7 +2797,7 @@ void AppWindow::onStartOrCancelExport() {
     onMetadataEdited();
     syncUiToConfig();
     autoSaveSettings();
-    if (cfg_.outputPath.empty()) {
+    if (isDirectoryLikePath(cfg_.outputPath)) {
         applyDefaultOutputPath();
     }
 

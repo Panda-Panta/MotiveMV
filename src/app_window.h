@@ -80,6 +80,8 @@ private:
     void onMetadataEdited();
     void onSettingsChanged(bool templateChanged = false, bool formatChanged = false, bool fpsChanged = false);
     void syncUiToConfig();
+    bool parseFpsEdit(bool normalizeUi);
+    bool parseBitrateEdit(bool normalizeUi);
     void renderPreviewFrame();
     void updateStatusText(const std::wstring& text);
     void setControlsEnabledForExport(bool exporting);
@@ -120,9 +122,9 @@ private:
     HWND lblPreset_ = nullptr, cmbPreset_ = nullptr, btnPickColor_ = nullptr;
     HWND lblLyricsPos_ = nullptr, cmbLyricsPos_ = nullptr;
     HWND lblRes_ = nullptr, cmbRes_ = nullptr;
-    HWND lblFps_ = nullptr, cmbFps_ = nullptr;
+    HWND lblFps_ = nullptr, edtFps_ = nullptr;
     HWND lblEncoder_ = nullptr, cmbEncoder_ = nullptr;
-    HWND lblBitrate_ = nullptr, cmbBitrate_ = nullptr;
+    HWND lblBitrate_ = nullptr, edtBitrate_ = nullptr;
 
     HWND lblOutput_ = nullptr, edtOutput_ = nullptr, btnBrowseOutput_ = nullptr;
     HWND btnExport_ = nullptr, btnOpenFolder_ = nullptr, btnPlayVideo_ = nullptr;
@@ -210,6 +212,7 @@ private:
     bool isPlayingPreview_ = true;
     double previewTimeSec_ = 0.0;
     ULONGLONG lastTickMs_ = 0;
+    int lastAnalyzedFps_ = 60;
     bool updatingControls_ = false;
     bool initialized_ = false;
     std::wstring lastExportedFile_;

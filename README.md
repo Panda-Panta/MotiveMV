@@ -4,8 +4,9 @@
 
 ## 核心特性
 
-1. **极速 GPU 渲染、120 FPS 输出与无损 MKV 封装**：
-   - 100% 原生 C++20 编译（`-O3 -march=native`），GPU 端直出 BT.709 NV12 + 3 槽异步回读 + 独立管道写线程直连 FFmpeg `h264_nvenc` / `hevc_nvenc`，支持 **30 / 60 / 120 FPS**（最高 4K / 50 Mbps）极速导出。
+1. **极速 GPU 渲染、自定义高帧率/高码率输出与无损 MKV 封装**：
+   - 100% 原生 C++20 编译（`-O3 -march=native`），GPU 端直出 BT.709 NV12 + 3 槽异步回读 + 独立管道写线程直连 FFmpeg `h264_nvenc` / `hevc_nvenc`，支持 **自定义帧率（1–240 FPS）与自定义视频码率（1–500 Mbps，支持小数如 `12.5`）**（最高 4K 极速导出）。
+   - **默认输出至软件目录 `outputs` 文件夹**：自动检测并创建程序同目录下的 `outputs` 文件夹作为默认输出路径，避免污染原音乐目录。
    - **MKV 容器（默认）**：采用 `-c:a copy` 无损直通音频流，完整保留 16/24-bit FLAC、WAV、OPUS 等无损高解析音轨；**MP4 容器**：自动识别直通 MP3/AAC 或高质量 AAC 320k 并加 `-movflags +faststart`。
    - **轻量现代深色 Studio 界面 & 音画同步预览**：零外部运行时依赖（单文件 `< 4 MB`），原生 GDI+ 抗锯齿深色圆角卡片、自绘发光滑块/胶囊开关/暗色下拉框与拾色预览；内建 `winmm` 低延迟预览音频播放，支持拖动实时寻址、静音切换与独立预览音量调节。
    - **按模板独立自动保存**：所有基础输出设置（格式、分辨率、帧率、编码器、码率、预览音量）全局自动保存，4 套模板各自的高级特效、配色、歌词位置、字体字号与开关参数均**按模板分别保存**至 `settings.ini`（`[template_0..3]`），来回切换模板或重启软件均不会重置已调参数；点击「恢复模板默认」仅重置当前模板。
@@ -27,22 +28,22 @@
 
 ## 编译与使用
 
-- 一键编译：`build.bat` → 生成独立可执行程序 `build\MotiveMV.exe`。
-- 桌面端模式：直接双击运行 `build\MotiveMV.exe`，支持拖拽音频、封面/背景图、`.lrc` 歌词文件。
+- 一键编译：`build.bat` → 生成独立可执行程序 `build\Motive MV Studio.exe`。
+- 桌面端模式：直接双击运行 `build\Motive MV Studio.exe`，支持拖拽音频、封面/背景图、`.lrc` 歌词文件；默认输出到软件同目录 `outputs\` 文件夹（不存在时自动创建）。
 - 命令行模式（示例）：
   ```bat
-  :: AE 环形尖刺 + 120 FPS + H.265 HEVC NVENC + MKV 无损 FLAC 直通
-  build\MotiveMV.exe --input "song.flac" --output "song_120fps.mkv" --template spikes --encoder hevc --fps 120 --bitrate 22
+  :: AE 环形尖刺 + 120 FPS + 22.5 Mbps + H.265 HEVC NVENC + MKV 无损 FLAC 直通
+  "build\Motive MV Studio.exe" --input "song.flac" --template spikes --encoder hevc --fps 120 --bitrate 22.5
 
   :: 自定义字体、字号、封面尺寸与主题色
-  build\MotiveMV.exe --input "song.flac" --output "custom.mkv" --template spikes --color "#FF6B8B" --font "Microsoft YaHei UI" --font-weight 700 --title-size 56 --artist-size 32 --cover-size 65 --bar-thickness 3.8 --titles-glow 1.4
+  "build\Motive MV Studio.exe" --input "song.flac" --output "custom.mkv" --template spikes --color "#FF6B8B" --font "Microsoft YaHei UI" --font-weight 700 --title-size 56 --artist-size 32 --cover-size 65 --bar-thickness 3.8 --titles-glow 1.4
 
   :: 沉浸封面 + 右侧滚动歌词 + 底部纯圆柱 (自动取色 + 自定义字体与文字颜色)
-  build\MotiveMV.exe --input "song.flac" --output "song_lyrics.mkv" --template cover-bars --preset auto --font "Segoe UI" --font-weight 600 --title-size 58 --lyric-size 38 --text-color "#E6F4FF" --fps 60
+  "build\Motive MV Studio.exe" --input "song.flac" --output "song_lyrics.mkv" --template cover-bars --preset auto --font "Segoe UI" --font-weight 600 --title-size 58 --lyric-size 38 --text-color "#E6F4FF" --fps 60
 
   :: 圆盘封面 + 环绕纯圆柱 + 右侧滚动歌词
-  build\MotiveMV.exe --input "song.flac" --output "song_disc.mkv" --template disc-bars --preset auto --fps 60
+  "build\Motive MV Studio.exe" --input "song.flac" --output "song_disc.mkv" --template disc-bars --preset auto --fps 60
   :: 保存并复用自定义参数预设
-  build\MotiveMV.exe --input "song.flac" --output "out.mkv" --load-preset "我的预设"
+  "build\Motive MV Studio.exe" --input "song.flac" --output "out.mkv" --load-preset "我的预设"
   ```
-  完整参数列表可运行 `build\MotiveMV.exe --help` 查看。
+  完整参数列表可运行 `"build\Motive MV Studio.exe" --help` 查看。

@@ -18,7 +18,7 @@ struct AppAutoSettings {
     int height = 1080;
     int fps = 60;
     EncoderPreference encoder = EncoderPreference::AutoGpu;
-    int bitrateMbps = 14;
+    float bitrateMbps = 14.0f;
     float previewVolume = 0.80f;
     bool previewMuted = false;
 
@@ -38,6 +38,9 @@ void copyTemplateParams(const RenderConfig& src, RenderConfig& dst);
 
 // Directory storing named user parameter presets (<exeDir>/presets)
 std::wstring getPresetsDirectory();
+
+// Default video outputs directory (<exeDir>/outputs); created automatically if missing
+std::wstring getDefaultOutputsDirectory();
 
 // List all saved preset names (sorted, without .ini extension)
 std::vector<std::wstring> listUserPresets();

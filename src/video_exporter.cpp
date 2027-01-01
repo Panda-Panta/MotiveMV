@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -39,27 +40,30 @@ bool probeEncoderWorks(const std::wstring& ffmpeg, const std::wstring& encoderNa
     return runProcessCaptureStdout(cmd, out, &exitCode) && exitCode == 0;
 }
 
-std::wstring buildEncoderFlags(const std::wstring& enc, int bitrateMbps) {
-    std::wstring br = std::to_wstring(std::clamp(bitrateMbps, 4, 60));
-    std::wstring maxBr = std::to_wstring(std::clamp(bitrateMbps * 3 / 2, 6, 90));
+std::wstring buildEncoderFlags(const std::wstring& enc, float bitrateMbps) {
+    float clamped = std::clamp(bitrateMbps, 1.0f, 500.0f);
+    int kbps = std::clamp(static_cast<int>(std::lround(clamped * 1000.0f)), 1000, 500000);
+    int maxKbps = std::clamp(static_cast<int>(std::lround(clamped * 1500.0f)), 1500, 750000);
+    std::wstring br = std::to_wstring(kbps) + L"k";
+    std::wstring maxBr = std::to_wstring(maxKbps) + L"k";
     if (enc == L"hevc_nvenc") {
         // Matches D:\Videos library (H.265 HEVC NVENC + MKV + lossless FLAC!)
         return L"-c:v hevc_nvenc -preset p4 -tune hq -rc vbr -cq 20 -b:v " + br +
-               L"M -maxrate " + maxBr + L"M -bufsize " + maxBr + L"M -pix_fmt yuv420p";
+               L" -maxrate " + maxBr + L" -bufsize " + maxBr + L" -pix_fmt yuv420p";
     }
     if (enc == L"h264_nvenc") {
         // p4 + high profile + VBR CQ gives blazing NVENC throughput and sharp neon gradients
         return L"-c:v h264_nvenc -preset p4 -tune hq -rc vbr -cq 19 -b:v " + br +
-               L"M -maxrate " + maxBr + L"M -bufsize " + maxBr + L"M -profile:v high -pix_fmt yuv420p";
+               L" -maxrate " + maxBr + L" -bufsize " + maxBr + L" -profile:v high -pix_fmt yuv420p";
     }
     if (enc == L"h264_qsv") {
-        return L"-c:v h264_qsv -preset fast -global_quality 20 -b:v " + br + L"M -pix_fmt yuv420p";
+        return L"-c:v h264_qsv -preset fast -global_quality 20 -b:v " + br + L" -pix_fmt yuv420p";
     }
     if (enc == L"h264_amf") {
-        return L"-c:v h264_amf -quality speed -rc vbr_latency -b:v " + br + L"M -pix_fmt yuv420p";
+        return L"-c:v h264_amf -quality speed -rc vbr_latency -b:v " + br + L" -pix_fmt yuv420p";
     }
-    return L"-c:v libx264 -preset veryfast -crf 18 -b:v " + br + L"M -maxrate " + maxBr +
-           L"M -bufsize " + maxBr + L"M -pix_fmt yuv420p";
+    return L"-c:v libx264 -preset veryfast -crf 18 -b:v " + br + L" -maxrate " + maxBr +
+           L" -bufsize " + maxBr + L" -pix_fmt yuv420p";
 }
 
 } // namespace
@@ -132,13 +136,14 @@ ExportResult exportMusicVideo(
     }
 
     // Step 2: Audio FFT Analysis (reuse precomputed only if every FFT parameter matches!)
+    const int safeFps = std::clamp(cfg.fps, 1, 240);
     bool wantLogScale = (cfg.templateId == VisualTemplateId::CoverLyricsBars ||
                          cfg.templateId == VisualTemplateId::CircularPureBars);
     AudioAnalysis localAnalysis;
     const AudioAnalysis* analysis = precomputedAnalysis;
     bool cacheMatches = analysis &&
         analysis->totalFrames > 0 &&
-        analysis->fps == cfg.fps &&
+        analysis->fps == safeFps &&
         analysis->numBins == std::clamp(cfg.barCount, 16, AudioAnalysis::kMaxBins) &&
         std::abs(analysis->startFreqHz - cfg.startFreqHz) < 1.0f &&
         std::abs(analysis->endFreqHz - cfg.endFreqHz) < 5.0f &&
@@ -149,7 +154,7 @@ ExportResult exportMusicVideo(
         prog.stage = L"多线程分析音频频谱与节拍...";
         report(prog);
         AudioAnalyzeOptions aOpts;
-        aOpts.fps = cfg.fps;
+        aOpts.fps = safeFps;
         aOpts.numBins = cfg.barCount;
         aOpts.startFreqHz = cfg.startFreqHz;
         aOpts.endFreqHz = cfg.endFreqHz;
@@ -228,7 +233,7 @@ ExportResult exportMusicVideo(
 
     std::wstring ffmpeg = findToolExecutable(L"ffmpeg.exe");
     std::wstring sizeStr = std::to_wstring(renderer.width()) + L"x" + std::to_wstring(renderer.height());
-    std::wstring fpsStr = std::to_wstring(cfg.fps);
+    std::wstring fpsStr = std::to_wstring(safeFps);
     std::wstring encFlags = buildEncoderFlags(encoder, cfg.bitrateMbps);
 
     std::wstring ffCmd = quoteArgExp(ffmpeg) +
@@ -384,7 +389,7 @@ ExportResult exportMusicVideo(
         if (cancelFlag.load() || pipeWriteFailed.load()) break;
 
         FrameParams fp{};
-        fp.timeSec = static_cast<double>(f) / static_cast<double>(cfg.fps);
+        fp.timeSec = static_cast<double>(f) / static_cast<double>(safeFps);
         fp.durationSec = analysis->durationSec;
         fp.bins = analysis->frameBins(f);
         fp.numBins = analysis->numBins;

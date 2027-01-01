@@ -98,11 +98,11 @@ int runCliMode(const std::vector<std::wstring>& args) {
                 ok = motive::loadUserPreset(target, cfg, pErr);
             }
             if (!ok) {
-                fprintf(stderr, "[MotiveMV] Failed to load preset '%s': %s\n",
+                fprintf(stderr, "[Motive MV Studio] Failed to load preset '%s': %s\n",
                         motive::wideToUtf8(target).c_str(), motive::wideToUtf8(pErr).c_str());
                 return 1;
             }
-            printf("[MotiveMV] Loaded preset: %s\n", motive::wideToUtf8(target).c_str());
+            printf("[Motive MV Studio] Loaded preset: %s\n", motive::wideToUtf8(target).c_str());
         }
     }
 
@@ -112,14 +112,17 @@ int runCliMode(const std::vector<std::wstring>& args) {
             return (i + 1 < args.size()) ? args[++i] : L"";
         };
 
-        if (a == L"--help" || a == L"-h") {
-            printf("MotiveMV - Ultra-Fast GPU Music Visualizer Generator (Direct3D 11 + NVENC)\n"
+        if (a == L"--version" || a == L"-v") {
+            printf("Motive MV Studio v1.2.1\n");
+            return 0;
+        } else if (a == L"--help" || a == L"-h") {
+            printf("Motive MV Studio v1.2.1 - Ultra-Fast GPU Music Visualizer Generator (Direct3D 11 + NVENC)\n"
                    "Usage:\n"
-                   "  MotiveMV.exe                          (Launch desktop GUI)\n"
-                   "  MotiveMV.exe --input <audio> [options]\n\n"
+                   "  \"Motive MV Studio.exe\"                (Launch desktop GUI)\n"
+                   "  \"Motive MV Studio.exe\" --input <audio> [options]\n\n"
                    "Input / Output:\n"
                    "  --input <path>        Input audio file (flac/mp3/wav/m4a/ogg/opus/...)\n"
-                   "  --output <path>       Output .mkv (lossless audio copy) or .mp4 path\n"
+                   "  --output <path>       Output .mkv/.mp4 path (default: <appDir>\\outputs\\<name>_MV.mkv)\n"
                    "  --format mkv|mp4      Default container if --output omitted (default: mkv)\n"
                    "  --template <name>     spikes|cover-bars|disc-bars|linear (default: spikes)\n"
                    "  --title / --artist / --album <text>\n"
@@ -165,7 +168,8 @@ int runCliMode(const std::vector<std::wstring>& args) {
                    "  --playhead-color <#RGB> Custom progress playhead ring/trail hex color\n"
                    "  --text-color <#RGB>   Custom HUD/Lyrics hex text color\n"
                    "  --no-noise            Disable AE 2%% anti-banding film noise\n"
-                   "  --width / --height / --fps / --bitrate / --encoder auto|nvenc|hevc|qsv|amf|cpu\n");
+                   "  --width / --height / --fps <1..240> / --bitrate <1..500 Mbps> / --encoder auto|nvenc|hevc|qsv|amf|cpu\n"
+                   "  --version             Show application name and version\n");
             return 0;
         } else if (a == L"--input" || a == L"-i") {
             inputAudio = nextVal();
@@ -293,9 +297,9 @@ int runCliMode(const std::vector<std::wstring>& args) {
         } else if (a == L"--height") {
             cfg.height = std::stoi(nextVal());
         } else if (a == L"--fps") {
-            cfg.fps = std::stoi(nextVal());
+            cfg.fps = std::clamp(std::stoi(nextVal()), 1, 240);
         } else if (a == L"--bitrate") {
-            cfg.bitrateMbps = std::stoi(nextVal());
+            cfg.bitrateMbps = std::clamp(std::stof(nextVal()), 1.0f, 500.0f);
         } else if (a == L"--encoder") {
             std::wstring e = toLowerW(nextVal());
             if (e == L"hevc" || e == L"h265" || e == L"hevc_nvenc") cfg.encoder = motive::EncoderPreference::NvencHevc;
@@ -315,22 +319,22 @@ int runCliMode(const std::vector<std::wstring>& args) {
                       ? motive::savePresetToFile(savePresetTarget, cfg, pErr)
                       : motive::saveUserPreset(savePresetTarget, cfg, pErr);
         if (!ok) {
-            fprintf(stderr, "[MotiveMV] Failed to save preset: %s\n", motive::wideToUtf8(pErr).c_str());
+            fprintf(stderr, "[Motive MV Studio] Failed to save preset: %s\n", motive::wideToUtf8(pErr).c_str());
             return 1;
         }
-        printf("[MotiveMV] Saved preset: %s\n", motive::wideToUtf8(savePresetTarget).c_str());
+        printf("[Motive MV Studio] Saved preset: %s\n", motive::wideToUtf8(savePresetTarget).c_str());
         if (inputAudio.empty()) return 0;
     }
 
     if (inputAudio.empty()) {
-        fprintf(stderr, "[MotiveMV] Error: --input <audio> is required in CLI mode.\n");
+        fprintf(stderr, "[Motive MV Studio] Error: --input <audio> is required in CLI mode.\n");
         return 1;
     }
 
     motive::TrackMetadata meta;
     std::wstring err;
     if (!motive::loadTrackMetadata(inputAudio, meta, err)) {
-        fprintf(stderr, "[MotiveMV] Failed to load metadata: %s\n", motive::wideToUtf8(err).c_str());
+        fprintf(stderr, "[Motive MV Studio] Failed to load metadata: %s\n", motive::wideToUtf8(err).c_str());
         return 1;
     }
 
@@ -353,7 +357,7 @@ int runCliMode(const std::vector<std::wstring>& args) {
     if (outputVideo.empty()) {
         fs::path p(inputAudio);
         std::wstring ext = (cfg.container == motive::OutputContainer::MkvLossless) ? L"_MV.mkv" : L"_MV.mp4";
-        outputVideo = (p.parent_path() / (p.stem().wstring() + ext)).wstring();
+        outputVideo = (fs::path(motive::getDefaultOutputsDirectory()) / (p.stem().wstring() + ext)).wstring();
     } else {
         std::wstring ext = toLowerW(fs::path(outputVideo).extension().wstring());
         if (ext == L".mp4") cfg.container = motive::OutputContainer::Mp4Compat;
@@ -361,17 +365,17 @@ int runCliMode(const std::vector<std::wstring>& args) {
     }
     cfg.outputPath = outputVideo;
 
-    printf("[MotiveMV] Input      : %s (%s)\n",
+    printf("[Motive MV Studio] Input      : %s (%s)\n",
            motive::wideToUtf8(meta.audioPath).c_str(),
            motive::wideToUtf8(meta.audioCodecName).c_str());
-    printf("[MotiveMV] Title      : %s\n", motive::wideToUtf8(meta.title).c_str());
-    printf("[MotiveMV] Artist     : %s\n", motive::wideToUtf8(meta.artist).c_str());
-    printf("[MotiveMV] Duration   : %.2fs (LOCKED)\n", meta.durationSec);
-    printf("[MotiveMV] Cover Art  : %s\n", meta.coverPath.empty() ? "(none)" : motive::wideToUtf8(meta.coverPath).c_str());
-    printf("[MotiveMV] Background : %s\n", meta.backgroundPath.empty() ? "(AE dark ramp)" : motive::wideToUtf8(meta.backgroundPath).c_str());
-    printf("[MotiveMV] Lyrics     : %zu chars\n", meta.lyricsText.size());
-    printf("[MotiveMV] Target     : %dx%d @ %d FPS -> %s\n",
-           cfg.width, cfg.height, cfg.fps, motive::wideToUtf8(cfg.outputPath).c_str());
+    printf("[Motive MV Studio] Title      : %s\n", motive::wideToUtf8(meta.title).c_str());
+    printf("[Motive MV Studio] Artist     : %s\n", motive::wideToUtf8(meta.artist).c_str());
+    printf("[Motive MV Studio] Duration   : %.2fs (LOCKED)\n", meta.durationSec);
+    printf("[Motive MV Studio] Cover Art  : %s\n", meta.coverPath.empty() ? "(none)" : motive::wideToUtf8(meta.coverPath).c_str());
+    printf("[Motive MV Studio] Background : %s\n", meta.backgroundPath.empty() ? "(AE dark ramp)" : motive::wideToUtf8(meta.backgroundPath).c_str());
+    printf("[Motive MV Studio] Lyrics     : %zu chars\n", meta.lyricsText.size());
+    printf("[Motive MV Studio] Target     : %dx%d @ %d FPS, %.1f Mbps -> %s\n",
+           cfg.width, cfg.height, cfg.fps, cfg.bitrateMbps, motive::wideToUtf8(cfg.outputPath).c_str());
     fflush(stdout);
 
     std::atomic<bool> cancel{false};
@@ -382,7 +386,7 @@ int runCliMode(const std::vector<std::wstring>& args) {
             int pct = static_cast<int>(p.progress01 * 100.0);
             if (pct != lastPct && (pct % 10 == 0 || pct == 100)) {
                 lastPct = pct;
-                printf("[MotiveMV] %3d%% | %s | frame %d/%d | %.1f FPS\n",
+                printf("[Motive MV Studio] %3d%% | %s | frame %d/%d | %.1f FPS\n",
                        pct, motive::wideToUtf8(p.stage).c_str(), p.currentFrame, p.totalFrames, p.currentFps);
                 fflush(stdout);
             }
@@ -391,16 +395,16 @@ int runCliMode(const std::vector<std::wstring>& args) {
     motive::cleanupTempCover(meta);
 
     if (!res.success) {
-        fprintf(stderr, "[MotiveMV] Export FAILED: %s\n", motive::wideToUtf8(res.errorMessage).c_str());
+        fprintf(stderr, "[Motive MV Studio] Export FAILED: %s\n", motive::wideToUtf8(res.errorMessage).c_str());
         return 1;
     }
 
-    printf("[MotiveMV] SUCCESS!\n");
-    printf("[MotiveMV] GPU      : %s\n", motive::wideToUtf8(res.gpuUsed).c_str());
-    printf("[MotiveMV] Encoder  : %s\n", motive::wideToUtf8(res.encoderUsed).c_str());
-    printf("[MotiveMV] Frames   : %d\n", res.totalFrames);
-    printf("[MotiveMV] Elapsed  : %.2f s\n", res.elapsedSec);
-    printf("[MotiveMV] Avg Speed: %.1f FPS (%.2fx realtime)\n", res.averageFps, res.realtimeSpeedup);
+    printf("[Motive MV Studio] SUCCESS!\n");
+    printf("[Motive MV Studio] GPU      : %s\n", motive::wideToUtf8(res.gpuUsed).c_str());
+    printf("[Motive MV Studio] Encoder  : %s\n", motive::wideToUtf8(res.encoderUsed).c_str());
+    printf("[Motive MV Studio] Frames   : %d\n", res.totalFrames);
+    printf("[Motive MV Studio] Elapsed  : %.2f s\n", res.elapsedSec);
+    printf("[Motive MV Studio] Avg Speed: %.1f FPS (%.2fx realtime)\n", res.averageFps, res.realtimeSpeedup);
     fflush(stdout);
     return 0;
 }

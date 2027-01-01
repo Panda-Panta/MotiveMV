@@ -7,6 +7,10 @@
 
 namespace motive {
 
+inline constexpr const wchar_t* kAppName    = L"Motive MV Studio";
+inline constexpr const wchar_t* kAppVersion = L"v1.2.1";
+inline constexpr const wchar_t* kAppTitle   = L"Motive MV Studio v1.2.1";
+
 struct Float3 {
     float r = 1.0f;
     float g = 1.0f;
@@ -86,8 +90,8 @@ struct RenderConfig {
     // Output & encoding
     int width = 1920;
     int height = 1080;
-    int fps = 60;
-    int bitrateMbps = 14;
+    int fps = 60;              // Custom FPS (1..240)
+    float bitrateMbps = 14.0f; // Custom bitrate in Mbps (1.0..500.0)
     OutputContainer container = OutputContainer::MkvLossless;
     EncoderPreference encoder = EncoderPreference::AutoGpu;
     std::wstring outputPath;
