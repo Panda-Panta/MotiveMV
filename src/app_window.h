@@ -68,6 +68,7 @@ private:
     void onSelectOutputFile();
     void onPickCustomColor();
     void onPickTextColor();
+    void onPickPlayheadColor();
     void onResetTemplateDefaults();
     void populateSystemFonts();
     void onStartOrCancelExport();
@@ -154,7 +155,7 @@ private:
 
     // Tab 1: 15 Live Visual FX Sliders + Actions
     static constexpr int kNumSliders = 15;
-    static constexpr int kNumStyleSliders = 7;
+    static constexpr int kNumStyleSliders = 8;
     struct ParamSlider {
         HWND lblName = nullptr;
         HWND lblVal = nullptr;
@@ -164,10 +165,11 @@ private:
     HWND btnApplyFft_ = nullptr;
     HWND btnResetDefaults_ = nullptr;
 
-    // Tab 2: Typography, Font Family, Weight, Text Color, 7 Size Sliders & 7 Modern Toggle Switches
+    // Tab 2: Typography, Font Family, Weight, Text/Playhead Color, 8 Size/FX Sliders & 7 Modern Toggle Switches
     HWND lblFontFamily_ = nullptr, cmbFontFamily_ = nullptr;
     HWND lblFontWeight_ = nullptr, cmbFontWeight_ = nullptr;
     HWND lblTextColorMode_ = nullptr, cmbTextColorMode_ = nullptr, btnPickTextColor_ = nullptr;
+    HWND lblPlayheadColorMode_ = nullptr, cmbPlayheadColorMode_ = nullptr, btnPickPlayheadColor_ = nullptr;
     std::array<ParamSlider, kNumStyleSliders> styleSliders_{};
     HWND chkShowCover_ = nullptr;
     HWND chkShowTitles_ = nullptr;

@@ -100,8 +100,11 @@ void writeTemplateFields(std::ostringstream& oss, const RenderConfig& cfg, bool 
     oss << "coverArtScalePct=" << fmtFloat(cfg.coverArtScalePct) << "\n";
     oss << "progressBarThick=" << fmtFloat(cfg.progressBarThick) << "\n";
     oss << "titlesGlowStrength=" << fmtFloat(cfg.titlesGlowStrength) << "\n";
+    oss << "playheadFxStrength=" << fmtFloat(cfg.playheadFxStrength) << "\n";
     oss << "textColorMode=" << cfg.textColorMode << "\n";
     oss << "customTextColor=" << formatHexRgb(cfg.customTextColor) << "\n";
+    oss << "playheadColorMode=" << cfg.playheadColorMode << "\n";
+    oss << "customPlayheadColor=" << formatHexRgb(cfg.customPlayheadColor) << "\n";
 }
 
 bool applyKeyValueToConfig(const std::string& k, const std::string& v, RenderConfig& cfg) {
@@ -176,10 +179,16 @@ bool applyKeyValueToConfig(const std::string& k, const std::string& v, RenderCon
             cfg.progressBarThick = std::clamp(std::stof(v), 1.0f, 6.0f);
         } else if (k == "titlesGlowStrength") {
             cfg.titlesGlowStrength = std::clamp(std::stof(v), 0.0f, 2.0f);
+        } else if (k == "playheadFxStrength") {
+            cfg.playheadFxStrength = std::clamp(std::stof(v), 0.0f, 2.0f);
         } else if (k == "textColorMode") {
             cfg.textColorMode = std::clamp(std::stoi(v), 0, 2);
         } else if (k == "customTextColor") {
             parseHexRgb(v, cfg.customTextColor);
+        } else if (k == "playheadColorMode") {
+            cfg.playheadColorMode = std::clamp(std::stoi(v), 0, 2);
+        } else if (k == "customPlayheadColor") {
+            parseHexRgb(v, cfg.customPlayheadColor);
         } else if (k == "container") {
             cfg.container = (std::stoi(v) == 1) ? OutputContainer::Mp4Compat : OutputContainer::MkvLossless;
         } else if (k == "width") {
@@ -265,8 +274,11 @@ void copyTemplateParams(const RenderConfig& src, RenderConfig& dst) {
     dst.coverArtScalePct         = src.coverArtScalePct;
     dst.progressBarThick         = src.progressBarThick;
     dst.titlesGlowStrength       = src.titlesGlowStrength;
+    dst.playheadFxStrength       = src.playheadFxStrength;
     dst.textColorMode            = src.textColorMode;
     dst.customTextColor          = src.customTextColor;
+    dst.playheadColorMode        = src.playheadColorMode;
+    dst.customPlayheadColor      = src.customPlayheadColor;
 }
 
 std::wstring getPresetsDirectory() {

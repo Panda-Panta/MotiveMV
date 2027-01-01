@@ -77,8 +77,10 @@ enum CtrlId : int {
     ID_CMB_USER_PRESET,
     ID_BTN_SAVE_PRESET,
     ID_BTN_DELETE_PRESET,
+    ID_CMB_PLAYHEAD_COLOR_MODE,
+    ID_BTN_PICK_PLAYHEAD_COLOR,
     ID_PARAM_SLIDER_BASE = 2200, // 2200..2214
-    ID_STYLE_SLIDER_BASE = 2250  // 2250..2256
+    ID_STYLE_SLIDER_BASE = 2250  // 2250..2257
 };
 
 enum SliderIdx : int {
@@ -130,17 +132,19 @@ enum StyleSliderIdx : int {
     SS_TIME_SIZE,
     SS_COVER_SIZE,
     SS_BAR_THICK,
-    SS_TITLES_GLOW
+    SS_TITLES_GLOW,
+    SS_PLAYHEAD_FX
 };
 
-constexpr SliderMeta kStyleSliderDefs[7] = {
+constexpr SliderMeta kStyleSliderDefs[8] = {
     {L"标题字号 (px)",     24,  80},
     {L"作者字号 (px)",     14,  48},
     {L"歌词字号 (px)",     18,  56},
     {L"时间字号 (px)",     18,  54},
     {L"封面尺寸 (%)",      20, 100},
     {L"进度条粗细 (px)",   10,  60},
-    {L"文字发光强度",       0, 200}
+    {L"文字发光强度",       0, 200},
+    {L"圆点外环曳光",       0, 200}
 };
 
 enum ToggleIdx : int {
@@ -177,7 +181,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW
+            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
@@ -195,7 +199,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_BAR_THICK, SS_TITLES_GLOW
+            SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS, TG_SHOW_TIME
@@ -213,7 +217,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_BAR_THICK, SS_TITLES_GLOW
+            SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
@@ -231,7 +235,7 @@ constexpr TemplateUiManifest kTemplateUiManifests[4] = {
         },
         {
             SS_TITLE_SIZE, SS_ARTIST_SIZE, SS_LYRICS_SIZE, SS_TIME_SIZE,
-            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW
+            SS_COVER_SIZE, SS_BAR_THICK, SS_TITLES_GLOW, SS_PLAYHEAD_FX
         },
         {
             TG_SHOW_COVER, TG_SHOW_TITLES, TG_SHOW_PROGRESS,
@@ -859,6 +863,13 @@ void AppWindow::createControls() {
     SendMessageW(cmbTextColorMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"自定义文字色"));
     btnPickTextColor_ = addTab2(mkBtn(L"", ID_BTN_PICK_TEXT_COLOR));
 
+    lblPlayheadColorMode_ = addTab2(mkLabel(L"圆点外环颜色", fontSmall_));
+    cmbPlayheadColorMode_ = addTab2(mkCombo(ID_CMB_PLAYHEAD_COLOR_MODE));
+    SendMessageW(cmbPlayheadColorMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"跟随主题配色"));
+    SendMessageW(cmbPlayheadColorMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"纯白 #FFFFFF"));
+    SendMessageW(cmbPlayheadColorMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"自定义外环色"));
+    btnPickPlayheadColor_ = addTab2(mkBtn(L"", ID_BTN_PICK_PLAYHEAD_COLOR));
+
     for (int i = 0; i < kNumStyleSliders; ++i) {
         styleSliders_[i].lblName = addTab2(mkLabel(kStyleSliderDefs[i].label, fontSmall_));
         styleSliders_[i].lblVal  = addTab2(mkLabel(L"", fontMono_, SS_RIGHT));
@@ -1149,6 +1160,9 @@ void AppWindow::applyControlVisibility(bool doHide, bool doShow) {
     setVis(lblTextColorMode_, t2);
     setVis(cmbTextColorMode_, t2);
     setVis(btnPickTextColor_, t2);
+    setVis(lblPlayheadColorMode_, t2);
+    setVis(cmbPlayheadColorMode_, t2);
+    setVis(btnPickPlayheadColor_, t2);
 
     for (int i = 0; i < kNumStyleSliders; ++i) {
         bool vis = t2 && isStyleSliderApplicable(i, tmpl);
@@ -1221,6 +1235,7 @@ void AppWindow::pushConfigToParamControls() {
     setSt(SS_COVER_SIZE,  static_cast<int>(std::round(cfg_.coverArtScalePct)));
     setSt(SS_BAR_THICK,   static_cast<int>(std::round(cfg_.progressBarThick * 10.0f)));
     setSt(SS_TITLES_GLOW, static_cast<int>(std::round(cfg_.titlesGlowStrength * 100.0f)));
+    setSt(SS_PLAYHEAD_FX, static_cast<int>(std::round(cfg_.playheadFxStrength * 100.0f)));
 
     if (!cfg_.fontFamily.empty()) {
         LRESULT fIdx = SendMessageW(cmbFontFamily_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
@@ -1236,10 +1251,12 @@ void AppWindow::pushConfigToParamControls() {
     else if (cfg_.fontWeight >= 600) wIdx = 2;
     SendMessageW(cmbFontWeight_, CB_SETCURSEL, wIdx, 0);
     SendMessageW(cmbTextColorMode_, CB_SETCURSEL, std::clamp(cfg_.textColorMode, 0, 2), 0);
+    SendMessageW(cmbPlayheadColorMode_, CB_SETCURSEL, std::clamp(cfg_.playheadColorMode, 0, 2), 0);
     updatingControls_ = false;
 
     updateParamValueLabels();
     InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+    InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
     HWND chks[] = { chkShowCover_, chkShowTitles_, chkShowProgress_, chkShowTime_, chkShowRays_, chkBaseRing_, chkFilmNoise_ };
     for (HWND c : chks) InvalidateRect(c, nullptr, FALSE);
 }
@@ -1274,6 +1291,7 @@ void AppWindow::pullParamControlsToConfig() {
     cfg_.coverArtScalePct = static_cast<float>(getSt(SS_COVER_SIZE));
     cfg_.progressBarThick = getSt(SS_BAR_THICK) / 10.0f;
     cfg_.titlesGlowStrength = getSt(SS_TITLES_GLOW) / 100.0f;
+    cfg_.playheadFxStrength = getSt(SS_PLAYHEAD_FX) / 100.0f;
 
     int fSel = static_cast<int>(SendMessageW(cmbFontFamily_, CB_GETCURSEL, 0, 0));
     if (fSel >= 0) {
@@ -1289,6 +1307,7 @@ void AppWindow::pullParamControlsToConfig() {
     static constexpr int kWeights[4] = {300, 400, 600, 700};
     cfg_.fontWeight = kWeights[std::clamp(wIdx, 0, 3)];
     cfg_.textColorMode = std::clamp(static_cast<int>(SendMessageW(cmbTextColorMode_, CB_GETCURSEL, 0, 0)), 0, 2);
+    cfg_.playheadColorMode = std::clamp(static_cast<int>(SendMessageW(cmbPlayheadColorMode_, CB_GETCURSEL, 0, 0)), 0, 2);
 
     updateParamValueLabels();
 }
@@ -1322,6 +1341,7 @@ void AppWindow::updateParamValueLabels() {
     setTxt(styleSliders_[SS_COVER_SIZE].lblVal,  L"%.0f%%",  cfg_.coverArtScalePct);
     setTxt(styleSliders_[SS_BAR_THICK].lblVal,   L"%.1fpx",  cfg_.progressBarThick);
     setTxt(styleSliders_[SS_TITLES_GLOW].lblVal, L"%.0f%%",  cfg_.titlesGlowStrength * 100.0f);
+    setTxt(styleSliders_[SS_PLAYHEAD_FX].lblVal, L"%.0f%%",  cfg_.playheadFxStrength * 100.0f);
 }
 
 void AppWindow::paintBackgroundAndCards(HDC hdc, int W, int H) {
@@ -1566,18 +1586,24 @@ void AppWindow::layoutControls(int W, int H) {
 
     // --- Tab 2 Layout (Typography + manifest-driven style sliders & toggles!) ---
     int sy = tabY + 46;
-    place(lblFontFamily_, rightX, sy, rightW, 18);
+    int fontW = static_cast<int>((rightW - 14) * 0.62);
+    int weightW = rightW - 14 - fontW;
+    place(lblFontFamily_, rightX,             sy, fontW,   18);
+    place(lblFontWeight_, rightX + fontW + 14,sy, weightW, 18);
     sy += 20;
-    place(cmbFontFamily_, rightX, sy, rightW, 340);
+    place(cmbFontFamily_, rightX,             sy, fontW,   340);
+    place(cmbFontWeight_, rightX + fontW + 14,sy, weightW, 200);
     sy += 38;
 
     int halfSW = (rightW - 14) / 2;
-    place(lblFontWeight_,    rightX,               sy, halfSW, 18);
-    place(lblTextColorMode_, rightX + halfSW + 14, sy, rightW - halfSW - 14, 18);
+    int rightHalfW = rightW - halfSW - 14;
+    place(lblTextColorMode_,     rightX,               sy, halfSW,     18);
+    place(lblPlayheadColorMode_, rightX + halfSW + 14, sy, rightHalfW, 18);
     sy += 20;
-    place(cmbFontWeight_,    rightX,               sy, halfSW, 200);
-    place(cmbTextColorMode_, rightX + halfSW + 14, sy, rightW - halfSW - 62, 200);
-    place(btnPickTextColor_, rightX + rightW - 44, sy, 44, 26);
+    place(cmbTextColorMode_,     rightX,                        sy, halfSW - 48,     200);
+    place(btnPickTextColor_,     rightX + halfSW - 44,          sy, 44,              26);
+    place(cmbPlayheadColorMode_, rightX + halfSW + 14,          sy, rightHalfW - 48, 200);
+    place(btnPickPlayheadColor_, rightX + rightW - 44,          sy, 44,              26);
     sy += 42;
 
     int visSt = 0;
@@ -1771,6 +1797,7 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     case ID_BTN_BROWSE_OUTPUT: onSelectOutputFile(); break;
                     case ID_BTN_PICK_COLOR: onPickCustomColor(); break;
                     case ID_BTN_PICK_TEXT_COLOR: onPickTextColor(); break;
+                    case ID_BTN_PICK_PLAYHEAD_COLOR: onPickPlayheadColor(); break;
                     case ID_BTN_EXPORT: onStartOrCancelExport(); break;
                     case ID_BTN_OPEN_FOLDER: onOpenOutputFolder(); break;
                     case ID_BTN_PLAY_VIDEO: onPlayOutputVideo(); break;
@@ -1806,8 +1833,13 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     if (id == ID_CMB_LYRICS_POS) {
                         relayoutCurrentClient();
                     }
-                    if (id == ID_CMB_PRESET) InvalidateRect(btnPickColor_, nullptr, FALSE);
+                    if (id == ID_CMB_PRESET) {
+                        InvalidateRect(btnPickColor_, nullptr, FALSE);
+                        InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+                        InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
+                    }
                     if (id == ID_CMB_TEXT_COLOR_MODE) InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+                    if (id == ID_CMB_PLAYHEAD_COLOR_MODE) InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
                 }
             }
             return 0;
@@ -1900,6 +1932,21 @@ LRESULT AppWindow::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         tc = getColorPreset(cfg_.preset, acc, cfg_.customColor).titlesColor;
                     }
                     ui::drawModernButton(dis, ui::ButtonVariant::ColorSwatch, false, float3ToColorRef(tc));
+                    return TRUE;
+                }
+                case ID_BTN_PICK_PLAYHEAD_COLOR: {
+                    Float3 pc = cfg_.customPlayheadColor;
+                    if (cfg_.playheadColorMode == 1) pc = {1.0f, 1.0f, 1.0f};
+                    else if (cfg_.playheadColorMode == 0) {
+                        Float3 acc = previewRenderer_ ? previewRenderer_->autoCoverAccent() : Float3{0.42f, 0.84f, 1.0f};
+                        ColorPreset curTheme = getColorPreset(cfg_.preset, acc, cfg_.customColor);
+                        pc = {
+                            curTheme.progressColor.r * 0.55f + curTheme.spectrumColor.r * 0.45f,
+                            curTheme.progressColor.g * 0.55f + curTheme.spectrumColor.g * 0.45f,
+                            curTheme.progressColor.b * 0.55f + curTheme.spectrumColor.b * 0.45f
+                        };
+                    }
+                    ui::drawModernButton(dis, ui::ButtonVariant::ColorSwatch, false, float3ToColorRef(pc));
                     return TRUE;
                 }
                 case ID_BTN_DELETE_PRESET:
@@ -2134,6 +2181,8 @@ void AppWindow::loadAudioFile(const std::wstring& path) {
         ColorPreset theme = getColorPreset(cfg_.preset, previewRenderer_->autoCoverAccent(), cfg_.customColor);
         previewRenderer_->setBackgroundImage(meta_.backgroundPath, theme);
         InvalidateRect(btnPickColor_, nullptr, FALSE);
+        InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+        InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
     }
 
     triggerAsyncAudioAnalysis();
@@ -2164,6 +2213,8 @@ void AppWindow::onSelectCoverFile() {
                 previewRenderer_->rebuildBackground(
                     getColorPreset(cfg_.preset, previewRenderer_->autoCoverAccent(), cfg_.customColor), cfg_.bgBlurStrength);
                 InvalidateRect(btnPickColor_, nullptr, FALSE);
+                InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+                InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
             }
         }
     }
@@ -2272,6 +2323,7 @@ void AppWindow::onPickCustomColor() {
         updatingControls_ = false;
         InvalidateRect(btnPickColor_, nullptr, FALSE);
         InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+        InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
         if (previewRenderer_) {
             ColorPreset theme = getColorPreset(cfg_.preset, previewRenderer_->autoCoverAccent(), cfg_.customColor);
             previewRenderer_->rebuildBackground(theme, cfg_.bgBlurStrength);
@@ -2296,6 +2348,26 @@ void AppWindow::onPickTextColor() {
         SendMessageW(cmbTextColorMode_, CB_SETCURSEL, 2, 0);
         updatingControls_ = false;
         InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+        autoSaveSettings();
+    }
+}
+
+void AppWindow::onPickPlayheadColor() {
+    CHOOSECOLORW cc{};
+    cc.lStructSize = sizeof(cc);
+    cc.hwndOwner = hwnd_;
+    cc.lpCustColors = customColorsPalette_;
+    cc.rgbResult = float3ToColorRef(cfg_.customPlayheadColor);
+    cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+    if (ChooseColorW(&cc)) {
+        cfg_.customPlayheadColor.r = GetRValue(cc.rgbResult) / 255.0f;
+        cfg_.customPlayheadColor.g = GetGValue(cc.rgbResult) / 255.0f;
+        cfg_.customPlayheadColor.b = GetBValue(cc.rgbResult) / 255.0f;
+        cfg_.playheadColorMode = 2;
+        updatingControls_ = true;
+        SendMessageW(cmbPlayheadColorMode_, CB_SETCURSEL, 2, 0);
+        updatingControls_ = false;
+        InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
         autoSaveSettings();
     }
 }
@@ -2445,6 +2517,7 @@ void AppWindow::onSettingsChanged(bool templateChanged, bool formatChanged, bool
     }
     InvalidateRect(btnPickColor_, nullptr, FALSE);
     InvalidateRect(btnPickTextColor_, nullptr, FALSE);
+    InvalidateRect(btnPickPlayheadColor_, nullptr, FALSE);
     autoSaveSettings();
 }
 
@@ -2464,6 +2537,7 @@ void AppWindow::setControlsEnabledForExport(bool exporting) {
     en(btnApplyFft_); en(btnResetDefaults_);
     for (int i = 0; i < kNumSliders; ++i) en(paramSliders_[i].track);
     en(cmbFontFamily_); en(cmbFontWeight_); en(cmbTextColorMode_); en(btnPickTextColor_);
+    en(cmbPlayheadColorMode_); en(btnPickPlayheadColor_);
     for (int i = 0; i < kNumStyleSliders; ++i) en(styleSliders_[i].track);
     en(chkShowCover_); en(chkShowTitles_); en(chkShowProgress_);
     en(chkShowTime_); en(chkShowRays_); en(chkBaseRing_); en(chkFilmNoise_);

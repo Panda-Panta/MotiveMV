@@ -158,6 +158,7 @@ GpuRenderer::~GpuRenderer() {
     if (d2dCtx_) d2dCtx_->SetTarget(nullptr);
     hudD2dTarget_.reset();
     d2dCoverBitmap_.reset();
+    roundCapStroke_.reset();
     fmtArtist_.reset();
     fmtTitle_.reset();
     fmtTime_.reset();
@@ -277,6 +278,11 @@ bool GpuRenderer::createDeviceAndShaders(HWND previewHwnd, std::wstring& outErro
         return false;
     }
     d2dCtx_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+
+    D2D1_STROKE_STYLE_PROPERTIES ssp = D2D1::StrokeStyleProperties(
+        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+        D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_SOLID, 0.0f);
+    d2dFactory_->CreateStrokeStyle(&ssp, nullptr, 0, roundCapStroke_.put());
 
     hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                              reinterpret_cast<IUnknown**>(dwriteFactory_.put()));
@@ -880,24 +886,8 @@ void GpuRenderer::drawHudOverlay(
             activeBrush.put());
         d2dCtx_->DrawLine(D2D1::Point2F(x0, barY), D2D1::Point2F(px, barY), activeBrush.get(), thick);
 
-        // Playhead 2 (AE: Exposure +3, Fast Blur 5px, Opacity 30%)
-        float dotR = std::max(5.5f * s, thick * 2.8f);
-        float haloR = dotR * 2.6f;
-        D2D1_GRADIENT_STOP stops[3] = {
-            {0.0f, D2D1::ColorF(txtCol.r, txtCol.g, txtCol.b, 0.72f)},
-            {0.40f, D2D1::ColorF(theme.progressColor.r, theme.progressColor.g, theme.progressColor.b, 0.32f)},
-            {1.0f, D2D1::ColorF(theme.progressColor.r, theme.progressColor.g, theme.progressColor.b, 0.0f)}
-        };
-        ComPtr<ID2D1GradientStopCollection> stopColl;
-        d2dCtx_->CreateGradientStopCollection(stops, 3, stopColl.put());
-        ComPtr<ID2D1RadialGradientBrush> haloBrush;
-        d2dCtx_->CreateRadialGradientBrush(
-            D2D1::RadialGradientBrushProperties(D2D1::Point2F(px, barY), D2D1::Point2F(0, 0), haloR, haloR),
-            stopColl.get(), haloBrush.put());
-        d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), haloR, haloR), haloBrush.get());
-
-        // Playhead 1 (AE solid crisp circle tinted with Titles Color)
-        d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), dotR, dotR), mainTxtBrush.get());
+        // Playhead: customizable glowing outer ring + comet tracer trail + contrast-backed core
+        drawPlayheadFx(x0, px, barY, thick, s, cfg, theme, txtCol);
     }
 
     // 5. Lyrics Overlay (TopCenter or BottomCenter with FULL auto-wrap & dynamic multi-line height!)
@@ -1181,8 +1171,7 @@ void GpuRenderer::drawSplitLyricsHud(
         d2dCtx_->CreateSolidColorBrush(D2D1::ColorF(theme.progressColor.r, theme.progressColor.g, theme.progressColor.b, 0.92f), fillBr.put());
         d2dCtx_->DrawLine(D2D1::Point2F(x0, barY), D2D1::Point2F(x1, barY), trackBr.get(), std::max(1.2f * s, thick * 0.85f));
         d2dCtx_->DrawLine(D2D1::Point2F(x0, barY), D2D1::Point2F(px, barY), fillBr.get(), thick);
-        float dotR = std::max(5.0f * s, thick * 2.2f);
-        d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), dotR, dotR), whiteBrush.get());
+        drawPlayheadFx(x0, px, barY, thick, s, cfg, theme, txtCol);
     }
 
     // Bottom-left mini title/artist & bottom-right time
@@ -1205,6 +1194,138 @@ void GpuRenderer::drawSplitLyricsHud(
 
     d2dCtx_->EndDraw();
     d2dCtx_->SetTarget(nullptr);
+}
+
+void GpuRenderer::drawPlayheadFx(
+    float x0, float px, float barY, float thick, float s,
+    const RenderConfig& cfg, const ColorPreset& theme, const Float3& coreCol) {
+
+    auto mixWhite = [](const Float3& c, float t) -> Float3 {
+        return {
+            c.r + (1.0f - c.r) * t,
+            c.g + (1.0f - c.g) * t,
+            c.b + (1.0f - c.b) * t
+        };
+    };
+
+    float fxAmt = std::clamp(cfg.playheadFxStrength, 0.0f, 2.0f);
+
+    Float3 fxCol{
+        theme.progressColor.r * 0.55f + theme.spectrumColor.r * 0.45f,
+        theme.progressColor.g * 0.55f + theme.spectrumColor.g * 0.45f,
+        theme.progressColor.b * 0.55f + theme.spectrumColor.b * 0.45f
+    };
+    if (cfg.playheadColorMode == 1) {
+        fxCol = {1.0f, 1.0f, 1.0f};
+    } else if (cfg.playheadColorMode == 2) {
+        fxCol = cfg.customPlayheadColor;
+    }
+
+    float dotR = std::clamp(thick * 2.05f, 5.8f * s, 10.5f * s);
+    float ringR = dotR + std::max(3.8f * s, thick * 0.95f);
+
+    // 1. Comet tracer trail behind playhead (clamped to bar start x0)
+    if (fxAmt > 0.01f && px > x0 + 1.5f * s) {
+        float maxTrail = (150.0f + 70.0f * fxAmt) * s;
+        float trailLen = std::min(px - x0, maxTrail);
+        float trailX0 = px - trailLen;
+
+        // Wide luminous comet plume
+        Float3 headTint = mixWhite(fxCol, 0.35f);
+        D2D1_GRADIENT_STOP plumeStops[4] = {
+            {0.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)},
+            {0.45f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.28f, 0.16f * fxAmt))},
+            {0.85f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.64f, 0.44f * fxAmt))},
+            {1.00f, D2D1::ColorF(headTint.r, headTint.g, headTint.b, std::min(0.88f, 0.64f * fxAmt))}
+        };
+        ComPtr<ID2D1GradientStopCollection> plumeColl;
+        if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(plumeStops, 4, plumeColl.put()))) {
+            ComPtr<ID2D1LinearGradientBrush> plumeBr;
+            if (SUCCEEDED(d2dCtx_->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(trailX0, barY), D2D1::Point2F(px, barY)),
+                    plumeColl.get(), plumeBr.put()))) {
+                float plumeW = std::max(10.0f * s, thick * 3.6f) * (0.72f + 0.28f * fxAmt);
+                d2dCtx_->DrawLine(D2D1::Point2F(trailX0, barY), D2D1::Point2F(px, barY),
+                                  plumeBr.get(), plumeW, roundCapStroke_.get());
+            }
+        }
+
+        // Tight hot inner tracer streak
+        float coreX0 = px - trailLen * 0.72f;
+        Float3 midCore = mixWhite(fxCol, 0.42f);
+        Float3 tipCore = mixWhite(fxCol, 0.82f);
+        D2D1_GRADIENT_STOP streakStops[3] = {
+            {0.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)},
+            {0.55f, D2D1::ColorF(midCore.r, midCore.g, midCore.b, std::min(0.86f, 0.62f * fxAmt))},
+            {1.00f, D2D1::ColorF(tipCore.r, tipCore.g, tipCore.b, std::min(1.0f, 0.96f * fxAmt))}
+        };
+        ComPtr<ID2D1GradientStopCollection> streakColl;
+        if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(streakStops, 3, streakColl.put()))) {
+            ComPtr<ID2D1LinearGradientBrush> streakBr;
+            if (SUCCEEDED(d2dCtx_->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(coreX0, barY), D2D1::Point2F(px, barY)),
+                    streakColl.get(), streakBr.put()))) {
+                float streakW = std::max(3.6f * s, thick * 1.45f);
+                d2dCtx_->DrawLine(D2D1::Point2F(coreX0, barY), D2D1::Point2F(px, barY),
+                                  streakBr.get(), streakW, roundCapStroke_.get());
+            }
+        }
+    }
+
+    // 2. Ambient radial halo glow around playhead
+    if (fxAmt > 0.01f) {
+        float haloR = dotR * (2.65f + 0.75f * fxAmt);
+        Float3 haloCenter = mixWhite(fxCol, 0.35f);
+        D2D1_GRADIENT_STOP haloStops[3] = {
+            {0.00f, D2D1::ColorF(haloCenter.r, haloCenter.g, haloCenter.b, std::min(0.88f, 0.64f * fxAmt))},
+            {0.42f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.50f, 0.34f * fxAmt))},
+            {1.00f, D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, 0.0f)}
+        };
+        ComPtr<ID2D1GradientStopCollection> haloColl;
+        if (SUCCEEDED(d2dCtx_->CreateGradientStopCollection(haloStops, 3, haloColl.put()))) {
+            ComPtr<ID2D1RadialGradientBrush> haloBr;
+            if (SUCCEEDED(d2dCtx_->CreateRadialGradientBrush(
+                    D2D1::RadialGradientBrushProperties(D2D1::Point2F(px, barY), D2D1::Point2F(0, 0), haloR, haloR),
+                    haloColl.get(), haloBr.put()))) {
+                d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), haloR, haloR), haloBr.get());
+            }
+        }
+    }
+
+    // 3. Subtle dark contrast backing so playhead stays legible over bright optical flares or light covers
+    {
+        float backR = (fxAmt > 0.01f) ? (ringR + 1.8f * s) : (dotR + 1.8f * s);
+        ComPtr<ID2D1SolidColorBrush> backBr;
+        if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.34f), backBr.put()))) {
+            d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), backR, backR), backBr.get());
+        }
+    }
+
+    // 4. Glowing outer ring (soft bloom stroke + crisp luminous ring)
+    if (fxAmt > 0.01f) {
+        ComPtr<ID2D1SolidColorBrush> ringBloomBr;
+        if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
+                D2D1::ColorF(fxCol.r, fxCol.g, fxCol.b, std::min(0.82f, 0.52f * fxAmt)), ringBloomBr.put()))) {
+            float bloomW = std::max(4.8f * s, thick * 1.45f);
+            d2dCtx_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), ringR, ringR), ringBloomBr.get(), bloomW);
+        }
+
+        Float3 ringHi = mixWhite(fxCol, 0.28f);
+        ComPtr<ID2D1SolidColorBrush> ringCoreBr;
+        if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
+                D2D1::ColorF(ringHi.r, ringHi.g, ringHi.b, std::min(1.0f, 0.94f * std::min(1.15f, fxAmt))), ringCoreBr.put()))) {
+            float crispW = std::max(2.2f * s, thick * 0.62f);
+            d2dCtx_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), ringR, ringR), ringCoreBr.get(), crispW);
+        }
+    }
+
+    // 5. Crisp luminous inner playhead core dot
+    Float3 innerCol = (fxAmt > 0.01f) ? mixWhite(fxCol, 0.74f) : coreCol;
+    ComPtr<ID2D1SolidColorBrush> dotBr;
+    if (SUCCEEDED(d2dCtx_->CreateSolidColorBrush(
+            D2D1::ColorF(innerCol.r, innerCol.g, innerCol.b, 0.99f), dotBr.put()))) {
+        d2dCtx_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px, barY), dotR, dotR), dotBr.get());
+    }
 }
 
 void GpuRenderer::renderFrame(

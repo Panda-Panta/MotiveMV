@@ -132,8 +132,11 @@ struct RenderConfig {
     float coverArtScalePct = 50.0f; // 20..100% (AE exact: 400 * scale / 100 -> 50% = 200x200 px!)
     float progressBarThick = 2.6f;  // 1.0..6.0 px @ 1080p
     float titlesGlowStrength = 1.0f;// 0.0..2.0 (AE Titles - Glow 1: 36px @ 20% opacity)
+    float playheadFxStrength = 1.0f;// 0.0..2.0 (Progress playhead glowing outer ring + comet trail)
     int textColorMode = 0;          // 0=Follow Preset (AE Titles Color), 1=Pure White, 2=Custom RGB
     Float3 customTextColor{1.0f, 1.0f, 1.0f};
+    int playheadColorMode = 0;      // 0=Follow Preset (Progress Color), 1=Pure White, 2=Custom RGB
+    Float3 customPlayheadColor{0.42f, 0.88f, 1.0f};
 
     // Preview audio playback settings (auto-saved)
     float previewVolume = 0.80f;    // 0.0..1.0
