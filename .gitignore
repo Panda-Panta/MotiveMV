@@ -1,0 +1,25 @@
+# Build artifacts
+build/
+out/
+CMakeFiles/
+cmake-build-*/
+
+# Packaged releases & binaries
+release/
+*.exe
+*.dll
+*.o
+*.obj
+*.res
+*.zip
+
+# Local user settings & runtime data
+settings.ini
+presets/
+
+# IDE / OS files
+.vs/
+.vscode/
+*.user
+Thumbs.db
+Desktop.ini
